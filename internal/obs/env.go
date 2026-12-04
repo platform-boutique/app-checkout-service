@@ -33,6 +33,10 @@ type Settings struct {
 	OTLPEndpoint       string
 	TelemetryOffReason string
 
+	// LogPushOff is true with OTEL_LOGS_EXPORTER=none: logs go to stdout only (OB-7).
+	LogPushOff              bool
+	LogsExporterUnsupported string // an OTEL_LOGS_EXPORTER value other than none and otlp; logs are pushed
+
 	// PyroscopeAddr is the validated Pyroscope URL; "" means profiling is OFF.
 	PyroscopeAddr       string
 	ProfilingOffReason  string
@@ -68,6 +72,8 @@ func ValidHTTPURL(s string) bool {
 //   - Telemetry is ON only if OTEL_EXPORTER_OTLP_ENDPOINT is a valid absolute http(s)
 //     URL; OTEL_SDK_DISABLED=true forces it OFF. The legacy COLLECTOR_SERVICE_ADDR and
 //     ENABLE_TRACING are not read any more.
+//   - OTEL_LOGS_EXPORTER=none stops the OTLP push of the logs (traces, metrics and
+//     profiles are not affected); unset or otlp pushes them.
 //   - Profiling is ON only if PYROSCOPE_ADDR is a valid URL (no default address);
 //     ENABLE_PROFILING=0 and OTEL_SDK_DISABLED=true force it OFF; ENABLE_PROFILING=1
 //     alone starts nothing.
@@ -99,6 +105,14 @@ func LoadSettings(service string, get Getenv) Settings {
 		s.OTLPEndpointInvalid = ep
 	default:
 		s.OTLPEndpoint = ep
+	}
+
+	switch v := strings.TrimSpace(get("OTEL_LOGS_EXPORTER")); strings.ToLower(v) {
+	case "none":
+		s.LogPushOff = true
+	case "", "otlp":
+	default:
+		s.LogsExporterUnsupported = v
 	}
 
 	switch addr := strings.TrimSpace(get("PYROSCOPE_ADDR")); {

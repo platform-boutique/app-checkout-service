@@ -159,10 +159,15 @@ func run(port string) error {
 	sigCtx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stopSignals()
 	go func() {
+		defer obs.LogPanic(log)
 		<-sigCtx.Done()
 		log.Info("shutdown signal received, draining")
 		stopped := make(chan struct{})
-		go func() { srv.GracefulStop(); close(stopped) }()
+		go func() {
+			defer obs.LogPanic(log)
+			srv.GracefulStop()
+			close(stopped)
+		}()
 		select {
 		case <-stopped:
 		case <-time.After(drainTimeout):

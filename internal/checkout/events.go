@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"checkout-service/internal/obs"
 	pb "checkout-service/proto"
 
 	"github.com/google/uuid"
@@ -213,7 +214,10 @@ func (s *Service) publish(ctx context.Context, orderID string, req *pb.PlaceOrde
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), publishTimeout)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- s.Events.Publish(ctx, msg) }()
+	go func() {
+		defer obs.LogPanic(log)
+		done <- s.Events.Publish(ctx, msg)
+	}()
 	select {
 	case err := <-done:
 		return err

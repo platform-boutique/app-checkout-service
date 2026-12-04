@@ -50,13 +50,15 @@ func SetPropagator() {
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
 }
 
-// startTelemetry pushes traces, metrics and logs over OTLP/gRPC to the collector.
+// startTelemetry pushes traces, metrics and logs (unless OTEL_LOGS_EXPORTER=none)
+// over OTLP/gRPC to the collector.
 //
 //   - traces:  OpenTelemetry SDK (spans come from the otelgrpc / otelhttp handlers)
 //   - metrics: the Prometheus default registry (go-grpc-prometheus, Go runtime, build_info,
 //     custom metrics) is bridged into OTel and pushed, so existing metric names are kept
 //   - logs:    every logger passed in gets a logrus hook that mirrors records over OTLP
-//     (stdout output is unchanged; the record carries the span of entry.Context)
+//     (stdout output is unchanged; the record carries the span of entry.Context); with
+//     Settings.LogPushOff there is no log exporter, no provider and no hook
 //
 // Nothing here dials synchronously: the exporters connect in the background, so a
 // collector that is down never blocks or fails the start (OBS-04). It returns a
@@ -91,7 +93,27 @@ func startTelemetry(ctx context.Context, s Settings, loggers ...*logrus.Logger) 
 		)),
 	)
 
-	logExp, err := otlploggrpc.New(ctx, otlploggrpc.WithEndpointURL(endpoint))
+	shutdowns := []func(context.Context) error{tp.Shutdown, mp.Shutdown}
+	if !s.LogPushOff {
+		sd, err := pushLogs(ctx, s, res, loggers)
+		if err != nil {
+			return nil, err
+		}
+		shutdowns = append(shutdowns, sd)
+	}
+
+	return func(ctx context.Context) error {
+		errs := make([]error, 0, len(shutdowns))
+		for _, sd := range shutdowns {
+			errs = append(errs, sd(ctx))
+		}
+		return errors.Join(errs...)
+	}, nil
+}
+
+// pushLogs mirrors the records of the loggers over OTLP and returns the flush.
+func pushLogs(ctx context.Context, s Settings, res *resource.Resource, loggers []*logrus.Logger) (func(context.Context) error, error) {
+	logExp, err := otlploggrpc.New(ctx, otlploggrpc.WithEndpointURL(s.OTLPEndpoint))
 	if err != nil {
 		return nil, err
 	}
@@ -103,10 +125,7 @@ func startTelemetry(ctx context.Context, s Settings, loggers ...*logrus.Logger) 
 	for _, l := range loggers {
 		l.AddHook(otellogrus.NewHook(s.Service, otellogrus.WithLoggerProvider(lp)))
 	}
-
-	return func(ctx context.Context) error {
-		return errors.Join(tp.Shutdown(ctx), mp.Shutdown(ctx), lp.Shutdown(ctx))
-	}, nil
+	return lp.Shutdown, nil
 }
 
 func metricInterval() time.Duration {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"checkout-service/internal/money"
+	"checkout-service/internal/obs"
 	pb "checkout-service/proto"
 	inventorypb "checkout-service/proto/inventory"
 
@@ -282,6 +283,7 @@ func (s *Service) prepOrderItems(ctx context.Context, items []*pb.CartItem, user
 	for i, item := range items {
 		wg.Add(1)
 		go func(i int, item *pb.CartItem) {
+			defer obs.LogPanic(log)
 			defer wg.Done()
 			cctx, cancel := withTimeout(ctx, readTimeout)
 			defer cancel()
@@ -300,6 +302,7 @@ func (s *Service) prepOrderItems(ctx context.Context, items []*pb.CartItem, user
 	for i, pr := range products {
 		wg.Add(1)
 		go func(i int, pr productResult) {
+			defer obs.LogPanic(log)
 			defer wg.Done()
 			if pr.err != nil {
 				out[i] = orderResult{err: fmt.Errorf("failed to get product %q: %w", items[i].GetProductId(), pr.err)}
