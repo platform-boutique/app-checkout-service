@@ -52,7 +52,7 @@ type Service struct {
 }
 
 func (s *Service) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (*pb.PlaceOrderResponse, error) {
-	log.WithContext(ctx).WithFields(logrus.Fields{"user_id": req.UserId, "user_currency": req.UserCurrency}).Info("[PlaceOrder] received")
+	log.WithContext(ctx).WithFields(logrus.Fields{"session": sessionFingerprint(req.UserId), "user_currency": req.UserCurrency}).Info("[PlaceOrder] received")
 
 	if err := validateRequest(req); err != nil {
 		return nil, err
