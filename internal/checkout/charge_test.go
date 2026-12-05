@@ -175,6 +175,9 @@ func TestCharge_EveryOutcome(t *testing.T) {
 				t.Error("shipped or emptied the cart of an order that is not paid")
 			}
 			unresolved := c.metric == "unresolved"
+			if unresolved && strings.Contains(status.Convert(err).Message(), "retry") {
+				t.Errorf("an unresolved charge must not ask for a retry: %q", status.Convert(err).Message())
+			}
 			if got := strings.Contains(logs.String(), "CHARGE UNRESOLVED order="+orderID) || strings.Contains(logs.String(), "CHARGE KEY REUSED"); got != unresolved {
 				t.Errorf("unresolved logged = %v, want %v:\n%s", got, unresolved, logs.String())
 			}

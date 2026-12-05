@@ -94,6 +94,10 @@ func (f *chargeFailure) status() error {
 		return f.cause
 	}
 	st := toStatus(f.cause)
+	if f.unresolved && f.note != "" {
+		// Only the note: "temporarily unavailable, please retry" would invite paying a second time.
+		return status.Error(status.Code(st), f.note)
+	}
 	if f.note != "" {
 		st = withNote(st, f.note)
 	}
