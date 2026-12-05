@@ -90,7 +90,9 @@ func (s *Service) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (*p
 	// shipping quote) runs before the card is charged.
 	trace.SpanFromContext(ctx).SetAttributes(attrOrderID.String(orderID), attrCurrency.String(req.UserCurrency))
 	pctx, _, endPrepare := startStep(ctx, "prepare", orderID, false)
-	prep, err := s.prepareOrderItemsAndShippingQuote(pctx, req.UserId, req.UserCurrency, req.Address)
+	bctx, cancelPrepare := withTimeout(pctx, prepareTimeout) // one budget for all the stages
+	prep, err := s.prepareOrderItemsAndShippingQuote(bctx, req.UserId, req.UserCurrency, req.Address)
+	cancelPrepare()
 	endPrepare(err)
 	if err != nil {
 		log.WithContext(ctx).WithError(err).Warn("[PlaceOrder] preparing the order failed")
@@ -181,8 +183,10 @@ func (s *Service) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (*p
 	// logged (the customer must not see an error for a purchase that went through).
 	s.confirmOrder(ctx, orderID, shippingTrackingID, txID)
 
+	// Detached from the caller: the order is paid, so the cart is emptied also when the caller gave up
+	// (a full cart invites buying it a second time).
 	ectx, _, endEmpty := startStep(ctx, "empty_cart", orderID, false)
-	endEmpty(s.emptyUserCart(ectx, req.UserId))
+	endEmpty(s.emptyUserCart(context.WithoutCancel(ectx), req.UserId))
 
 	orderResult := &pb.OrderResult{
 		OrderId:            orderID,

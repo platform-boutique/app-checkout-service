@@ -27,6 +27,13 @@ type mockCartServer struct {
 	emptyErr   error
 	emptyCalls int
 	hang       bool // GetCart blocks until the caller's context ends (a backend that never answers)
+	mu         sync.Mutex
+}
+
+func (m *mockCartServer) emptied() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.emptyCalls
 }
 
 func (m *mockCartServer) GetCart(ctx context.Context, req *pb.GetCartRequest) (*pb.Cart, error) {
@@ -41,7 +48,9 @@ func (m *mockCartServer) GetCart(ctx context.Context, req *pb.GetCartRequest) (*
 }
 
 func (m *mockCartServer) EmptyCart(_ context.Context, _ *pb.EmptyCartRequest) (*pb.Empty, error) {
+	m.mu.Lock()
 	m.emptyCalls++
+	m.mu.Unlock()
 	return &pb.Empty{}, m.emptyErr
 }
 

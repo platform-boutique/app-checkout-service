@@ -127,6 +127,9 @@ func TestDeadlines_ShorterCallerDeadlineWins(t *testing.T) {
 		t.Fatalf("PlaceOrder: %v", err)
 	}
 	for _, c := range m.calls.snapshot() {
+		if c.method == "EmptyCart" { // detached from the caller: the cart is emptied even if it gave up
+			continue
+		}
 		if !c.hasDL || c.remaining > 1*time.Second {
 			t.Errorf("%s: remaining %v exceeds the caller's 1 s deadline", c.method, c.remaining)
 		}
@@ -187,4 +190,54 @@ func TestDeadlines_HungPayment_FailsUnavailable_StockReleased_OrderFailed_NotShi
 	if m.shipping.shipped() != 0 {
 		t.Error("shipped after a charge that did not answer")
 	}
+}
+
+// The prepare stages share one budget: each call alone is within its own bound, together they are not.
+func TestPrepare_OneSharedBudget_NothingStoredOrCharged(t *testing.T) {
+	setForTest(t, &prepareTimeout, 300*time.Millisecond)
+	m := sagaMocks()
+	m.calls = &callLog{}
+	m.cart.hang = true // would use readTimeout (3 s) by itself
+	svc, cleanup := startMockServers(t, m)
+	defer cleanup()
+
+	err := placeWithGuard(t, svc)
+
+	assertStatus(t, err, codes.Unavailable, "cart service is temporarily unavailable")
+	for _, c := range m.calls.snapshot() {
+		if c.method == "GetCart" && c.remaining > prepareTimeout {
+			t.Errorf("GetCart got %v, more than the prepare budget", c.remaining)
+		}
+	}
+	if m.payment.charges() != 0 {
+		t.Error("charged")
+	}
+	if creates, _, _ := m.orders.counts(); creates != 0 {
+		t.Error("order stored")
+	}
+}
+
+// The cart of a paid order is emptied although the caller gave up before that step.
+func TestEmptyCart_EvenWhenTheCallerGaveUp(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := sagaMocks()
+	m.inventory.onCommit = cancel // the caller leaves right after the shipment
+	svc, cleanup := startMockServers(t, m)
+	defer cleanup()
+
+	if _, err := placeOrderCtx(ctx, svc); err != nil {
+		t.Fatal(err)
+	}
+	if m.cart.emptied() != 1 {
+		t.Errorf("cart emptied %d times", m.cart.emptied())
+	}
+}
+
+// setForTest changes one of the time limits for one test.
+func setForTest(t *testing.T, v *time.Duration, d time.Duration) {
+	t.Helper()
+	old := *v
+	*v = d
+	t.Cleanup(func() { *v = old })
 }

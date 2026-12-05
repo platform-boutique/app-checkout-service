@@ -13,6 +13,9 @@ import (
 //
 // Variables, not constants, so that tests can shrink them; nothing else writes them.
 var (
+	// prepareTimeout is the one budget of everything that prices an order (cart, products, conversions,
+	// shipping quote): five calls in a row could otherwise use up the caller's 15 s before the charge.
+	prepareTimeout = 5 * time.Second
 	// readTimeout: cart GetCart/EmptyCart, catalog GetProduct, currency Convert, shipping GetQuote.
 	// Same budget as the frontend gives these backends (3 s).
 	readTimeout = 3 * time.Second
