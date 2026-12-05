@@ -31,6 +31,10 @@ LABEL org.opencontainers.image.title="checkout-service" \
       org.opencontainers.image.version="${SERVICE_VERSION}" \
       org.opencontainers.image.licenses="Apache-2.0"
 
+# apk upgrade: the pinned base image (Alpine 3.24.4, the newest 3.24 image on 2026-12-04) ships busybox 1.37.0-r31 and
+# openssl 3.5.9-r0 with HIGH CVEs (CVE-2026-140044, CVE-2026-107494, CVE-2026-124709) fixed in the package repository.
+RUN apk upgrade --no-cache
+
 WORKDIR /app
 # go.mod needs a newer patch release than the golang:1.26-alpine tag ships: let Go fetch the toolchain it asks for
 ENV GOTOOLCHAIN=auto
