@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -124,7 +125,14 @@ func run(port string) error {
 		if err != nil {
 			return err
 		}
-		pub, err := checkout.NewKafkaPublisher(brokers, topic)
+		security := checkout.SecurityFromEnv(os.Getenv)
+		if err := security.Validate(); err != nil {
+			return err
+		}
+		if ignored := security.Ignored(); len(ignored) > 0 {
+			log.Warnf("%s set but not used with KAFKA_SECURITY_PROTOCOL=%s", strings.Join(ignored, ", "), security.Protocol)
+		}
+		pub, err := checkout.NewKafkaPublisher(brokers, topic, security)
 		if err != nil {
 			return fmt.Errorf("kafka producer: %w", err)
 		}
@@ -139,7 +147,7 @@ func run(port string) error {
 				log.Info("kafka producer flushed and closed")
 			}
 		}()
-		log.Infof("order events enabled (topic %s, brokers %s)", topic, os.Getenv("KAFKA_BROKERS"))
+		log.Infof("order events enabled (topic %s, brokers %s, %s)", topic, os.Getenv("KAFKA_BROKERS"), security.Describe())
 	} else {
 		log.Info("order events disabled: KAFKA_BROKERS is not set, no event is published and email-service is called directly")
 	}

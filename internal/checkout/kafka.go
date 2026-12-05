@@ -6,9 +6,11 @@ import (
 	"regexp"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"checkout-service/internal/obs"
 
+	"github.com/sirupsen/logrus"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"go.opentelemetry.io/otel/trace"
 )
@@ -59,10 +61,17 @@ func ParseBrokers(v string) []string {
 }
 
 // NewKafkaPublisher creates the producer for the given topic (TopicName of KAFKA_TOPIC_PREFIX; OrdersPlacedTopic
-// without a prefix).
-func NewKafkaPublisher(brokers []string, topic string) (*KafkaPublisher, error) {
-	cl, err := kgo.NewClient(
+// without a prefix) that connects as security says (the zero value: plaintext, no authentication). It fails on a
+// combination of the security variables that cannot work, never because a broker is down.
+func NewKafkaPublisher(brokers []string, topic string, security Security) (*KafkaPublisher, error) {
+	secure, err := security.options()
+	if err != nil {
+		return nil, fmt.Errorf("kafka client: %w", err)
+	}
+	cl, err := kgo.NewClient(append(secure,
 		kgo.SeedBrokers(brokers...),
+		// the client's warnings and errors (broker unreachable, authentication refused, ...), rate limited
+		kgo.WithLogger(kgoLogger{l: log, limit: obs.NewRepeatLimiter(kafkaRepeatWindow)}),
 		kgo.ClientID("checkout-service"),
 		kgo.DefaultProduceTopic(topic),
 		kgo.RequiredAcks(kgo.AllISRAcks()),
@@ -76,7 +85,7 @@ func NewKafkaPublisher(brokers []string, topic string) (*KafkaPublisher, error) 
 		// Safety net: the first Publish creates the topic itself (ensureTopic); where that is not allowed the broker's
 		// auto-creation (compose: KAFKA_NUM_PARTITIONS=3) still takes care of it.
 		kgo.AllowAutoTopicCreation(),
-	)
+	)...)
 	if err != nil {
 		return nil, fmt.Errorf("kafka client: %w", err)
 	}
@@ -105,7 +114,7 @@ func (p *KafkaPublisher) Publish(ctx context.Context, msg Message) error {
 	ctx, rec, span := buildRecord(ctx, p.topic, msg)
 	err := p.client.ProduceSync(ctx, rec).FirstErr()
 	obs.EndSpan(span, err)
-	return err
+	return withHint(err)
 }
 
 // Close flushes what is still buffered (until ctx is done) and closes the client.
@@ -113,4 +122,54 @@ func (p *KafkaPublisher) Close(ctx context.Context) error {
 	err := p.client.Flush(ctx)
 	p.client.Close()
 	return err
+}
+
+// kafkaRepeatWindow is how often the same warning of the Kafka client is written while it goes on (an outage repeats
+// them on every attempt).
+const kafkaRepeatWindow = 30 * time.Second
+
+// kgoLogger passes franz-go's warnings and errors to logrus (its info/debug chatter stays off). Without it a publish
+// that times out says nothing about why the broker could not be used.
+type kgoLogger struct {
+	l     *logrus.Logger
+	limit *obs.RepeatLimiter // nil = every line
+}
+
+// Level follows the logrus level, but never goes below warn: info and debug chatter only with a debug/trace logger.
+func (k kgoLogger) Level() kgo.LogLevel {
+	switch {
+	case k.l.IsLevelEnabled(logrus.DebugLevel):
+		return kgo.LogLevelDebug
+	default:
+		return kgo.LogLevelWarn
+	}
+}
+
+func (k kgoLogger) Log(level kgo.LogLevel, msg string, keyvals ...any) {
+	f := logrus.Fields{}
+	for i := 0; i+1 < len(keyvals); i += 2 {
+		v := keyvals[i+1]
+		if err, ok := v.(error); ok && err != nil {
+			v = withHint(err).Error() // a string: an error value would be written as {} in JSON
+		}
+		f[fmt.Sprint(keyvals[i])] = v
+	}
+	if level == kgo.LogLevelWarn || level == kgo.LogLevelError {
+		held, ok := k.limit.Allow(msg)
+		if !ok {
+			return
+		}
+		if held > 0 {
+			f["suppressed"] = held
+		}
+	}
+	e := k.l.WithFields(f)
+	switch level {
+	case kgo.LogLevelError:
+		e.Error("kafka client: " + msg)
+	case kgo.LogLevelWarn:
+		e.Warn("kafka client: " + msg)
+	default:
+		e.Debug("kafka client: " + msg)
+	}
 }

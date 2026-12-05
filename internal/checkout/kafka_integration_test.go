@@ -89,7 +89,7 @@ func closePublisher(t *testing.T, pub *KafkaPublisher) {
 
 func TestKafka_PlaceOrder_PublishesRealEvent_ReadBack(t *testing.T) {
 	brokers := testBrokers(t)
-	pub, err := NewKafkaPublisher(brokers, OrdersPlacedTopic)
+	pub, err := NewKafkaPublisher(brokers, OrdersPlacedTopic, Security{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestKafka_PlaceOrder_PublishesRealEvent_ReadBack(t *testing.T) {
 // The same key always lands on the same partition (ordering per order id).
 func TestKafka_SameKeySamePartition(t *testing.T) {
 	brokers := testBrokers(t)
-	pub, err := NewKafkaPublisher(brokers, OrdersPlacedTopic)
+	pub, err := NewKafkaPublisher(brokers, OrdersPlacedTopic, Security{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestKafka_TopicPrefix_RecordLandsInPrefixedTopic(t *testing.T) {
 	if err != nil || topic != prefix+OrdersPlacedTopic {
 		t.Fatalf("TopicName(%q) = %q, %v", prefix, topic, err)
 	}
-	pub, err := NewKafkaPublisher(brokers, topic)
+	pub, err := NewKafkaPublisher(brokers, topic, Security{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestKafka_TopicPrefix_RecordLandsInPrefixedTopic(t *testing.T) {
 func TestKafka_FirstPublishCreatesTheTopic(t *testing.T) {
 	brokers := testBrokers(t)
 	topic := "it-create-" + EventID(time.Now().String())[:8] + "." + OrdersPlacedTopic
-	pub, err := NewKafkaPublisher(brokers, topic)
+	pub, err := NewKafkaPublisher(brokers, topic, Security{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func total(m map[int32]int) (n int) {
 // A broker that is down: the producer is created anyway, PlaceOrder succeeds within the
 // bound and the failure is logged. Nothing listens on 127.0.0.1:1.
 func TestKafka_BrokerDown_PlaceOrderStillSucceedsWithinBound(t *testing.T) {
-	pub, err := NewKafkaPublisher([]string{"127.0.0.1:1"}, OrdersPlacedTopic)
+	pub, err := NewKafkaPublisher([]string{"127.0.0.1:1"}, OrdersPlacedTopic, Security{})
 	if err != nil {
 		t.Fatalf("a producer for a dead broker must still be created (lazy connect): %v", err)
 	}
