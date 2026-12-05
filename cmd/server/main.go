@@ -27,8 +27,10 @@ import (
 
 var log = logrus.New()
 
-// drainTimeout is how long in-flight calls (a card charge must finish) get after SIGTERM.
-const drainTimeout = 15 * time.Second
+// drainTimeout is how long in-flight calls get after SIGTERM. It covers everything PlaceOrder can still do once it has
+// started a charge (checkout.PostChargeBudget, 58 s in the worst case: unclear charge, voids, stock release, FailOrder),
+// also when the caller has gone. The pod's terminationGracePeriodSeconds must be longer: see docs/operations.md.
+const drainTimeout = 60 * time.Second
 
 func main() {
 	// `checkout-service healthcheck` is the container health probe: exit 0 only while the server reports SERVING.
@@ -178,7 +180,9 @@ func run(port string) error {
 		}()
 		select {
 		case <-stopped:
+			log.Info("in-flight calls finished")
 		case <-time.After(drainTimeout):
+			log.Errorf("calls still running after %s, closing their connections", drainTimeout)
 			srv.Stop()
 		}
 	}()
