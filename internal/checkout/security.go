@@ -198,6 +198,8 @@ func withHint(err error) error {
 		hint = "the broker does not answer with TLS: check KAFKA_SECURITY_PROTOCOL and the port"
 	case errors.As(err, &firstEOF):
 		hint = "the broker closed the connection at once: check KAFKA_SECURITY_PROTOCOL and the port"
+	case errors.Is(err, kerr.UnknownTopicOrPartition), errors.Is(err, kerr.UnknownTopicID):
+		hint = "the topic is not there: it is declared outside the service, check that it exists and KAFKA_TOPIC_PREFIX"
 	case errors.Is(err, kerr.TopicAuthorizationFailed):
 		hint = "not allowed: the user needs Write and Describe on the topic"
 	default:
