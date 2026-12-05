@@ -18,6 +18,9 @@ nav:
   - Decisions:
       - "1. Saga with best-effort compensation": adr/0001-saga-with-best-effort-compensation.md
       - "2. Legacy proto package hipstershop": adr/0002-legacy-proto-package-hipstershop.md
+      - "3. Secured Kafka and a declared topic": adr/0003-secured-kafka-declared-topic.md
+      - "4. Logs from stdout": adr/0004-logs-from-stdout.md
+      - "5. Charge keys and unclear charges": adr/0005-charge-keys-and-unclear-charges.md
 theme:
   name: material
   features:
