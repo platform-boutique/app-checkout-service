@@ -21,6 +21,61 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ChargeState int32
+
+const (
+	ChargeState_CHARGE_STATE_UNSPECIFIED  ChargeState = 0 // never sent; treat it, and any value not listed here, as "outcome unknown"
+	ChargeState_CHARGE_STATE_NOT_RECORDED ChargeState = 1 // nothing under the key at the time of the read: NOT final
+	ChargeState_CHARGE_STATE_CHARGED      ChargeState = 2 // the money is taken
+	ChargeState_CHARGE_STATE_REFUNDED     ChargeState = 3 // it was taken and has been refunded; final
+	ChargeState_CHARGE_STATE_VOIDED       ChargeState = 4 // closed by VoidCharge before anything was taken; final
+)
+
+// Enum value maps for ChargeState.
+var (
+	ChargeState_name = map[int32]string{
+		0: "CHARGE_STATE_UNSPECIFIED",
+		1: "CHARGE_STATE_NOT_RECORDED",
+		2: "CHARGE_STATE_CHARGED",
+		3: "CHARGE_STATE_REFUNDED",
+		4: "CHARGE_STATE_VOIDED",
+	}
+	ChargeState_value = map[string]int32{
+		"CHARGE_STATE_UNSPECIFIED":  0,
+		"CHARGE_STATE_NOT_RECORDED": 1,
+		"CHARGE_STATE_CHARGED":      2,
+		"CHARGE_STATE_REFUNDED":     3,
+		"CHARGE_STATE_VOIDED":       4,
+	}
+)
+
+func (x ChargeState) Enum() *ChargeState {
+	p := new(ChargeState)
+	*p = x
+	return p
+}
+
+func (x ChargeState) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (ChargeState) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_checkout_proto_enumTypes[0].Descriptor()
+}
+
+func (ChargeState) Type() protoreflect.EnumType {
+	return &file_proto_checkout_proto_enumTypes[0]
+}
+
+func (x ChargeState) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use ChargeState.Descriptor instead.
+func (ChargeState) EnumDescriptor() ([]byte, []int) {
+	return file_proto_checkout_proto_rawDescGZIP(), []int{0}
+}
+
 type Empty struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -922,11 +977,14 @@ func (x *ShipOrderResponse) GetTrackingId() string {
 }
 
 type ChargeRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Amount        *Money                 `protobuf:"bytes,1,opt,name=amount,proto3" json:"amount,omitempty"`
-	CreditCard    *CreditCardInfo        `protobuf:"bytes,2,opt,name=credit_card,json=creditCard,proto3" json:"credit_card,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Amount     *Money                 `protobuf:"bytes,1,opt,name=amount,proto3" json:"amount,omitempty"`
+	CreditCard *CreditCardInfo        `protobuf:"bytes,2,opt,name=credit_card,json=creditCard,proto3" json:"credit_card,omitempty"`
+	// Optional (additive). With a key payment-service charges at most once per key. Checkout sends the order id;
+	// never a session token or personal data (the key is stored and logged there).
+	IdempotencyKey string `protobuf:"bytes,3,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ChargeRequest) Reset() {
@@ -973,11 +1031,20 @@ func (x *ChargeRequest) GetCreditCard() *CreditCardInfo {
 	return nil
 }
 
+func (x *ChargeRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
 type ChargeResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TransactionId string                 `protobuf:"bytes,1,opt,name=transaction_id,json=transactionId,proto3" json:"transaction_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// true only when the charge is stored under the request's idempotency_key: a repeat then charges nothing new.
+	IdempotencyRecorded bool `protobuf:"varint,2,opt,name=idempotency_recorded,json=idempotencyRecorded,proto3" json:"idempotency_recorded,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *ChargeResponse) Reset() {
@@ -1017,6 +1084,169 @@ func (x *ChargeResponse) GetTransactionId() string {
 	return ""
 }
 
+func (x *ChargeResponse) GetIdempotencyRecorded() bool {
+	if x != nil {
+		return x.IdempotencyRecorded
+	}
+	return false
+}
+
+type GetChargeStatusRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	IdempotencyKey string                 `protobuf:"bytes,1,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *GetChargeStatusRequest) Reset() {
+	*x = GetChargeStatusRequest{}
+	mi := &file_proto_checkout_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetChargeStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetChargeStatusRequest) ProtoMessage() {}
+
+func (x *GetChargeStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_checkout_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetChargeStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetChargeStatusRequest) Descriptor() ([]byte, []int) {
+	return file_proto_checkout_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *GetChargeStatusRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+type VoidChargeRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	IdempotencyKey string                 `protobuf:"bytes,1,opt,name=idempotency_key,json=idempotencyKey,proto3" json:"idempotency_key,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *VoidChargeRequest) Reset() {
+	*x = VoidChargeRequest{}
+	mi := &file_proto_checkout_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VoidChargeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VoidChargeRequest) ProtoMessage() {}
+
+func (x *VoidChargeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_checkout_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VoidChargeRequest.ProtoReflect.Descriptor instead.
+func (*VoidChargeRequest) Descriptor() ([]byte, []int) {
+	return file_proto_checkout_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *VoidChargeRequest) GetIdempotencyKey() string {
+	if x != nil {
+		return x.IdempotencyKey
+	}
+	return ""
+}
+
+type ChargeStatusResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	State         ChargeState            `protobuf:"varint,1,opt,name=state,proto3,enum=hipstershop.ChargeState" json:"state,omitempty"`
+	TransactionId string                 `protobuf:"bytes,2,opt,name=transaction_id,json=transactionId,proto3" json:"transaction_id,omitempty"` // CHARGED and REFUNDED
+	RefundId      string                 `protobuf:"bytes,3,opt,name=refund_id,json=refundId,proto3" json:"refund_id,omitempty"`                // REFUNDED
+	Amount        *Money                 `protobuf:"bytes,4,opt,name=amount,proto3" json:"amount,omitempty"`                                    // CHARGED and REFUNDED: the amount that was charged
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChargeStatusResponse) Reset() {
+	*x = ChargeStatusResponse{}
+	mi := &file_proto_checkout_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChargeStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChargeStatusResponse) ProtoMessage() {}
+
+func (x *ChargeStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_checkout_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChargeStatusResponse.ProtoReflect.Descriptor instead.
+func (*ChargeStatusResponse) Descriptor() ([]byte, []int) {
+	return file_proto_checkout_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ChargeStatusResponse) GetState() ChargeState {
+	if x != nil {
+		return x.State
+	}
+	return ChargeState_CHARGE_STATE_UNSPECIFIED
+}
+
+func (x *ChargeStatusResponse) GetTransactionId() string {
+	if x != nil {
+		return x.TransactionId
+	}
+	return ""
+}
+
+func (x *ChargeStatusResponse) GetRefundId() string {
+	if x != nil {
+		return x.RefundId
+	}
+	return ""
+}
+
+func (x *ChargeStatusResponse) GetAmount() *Money {
+	if x != nil {
+		return x.Amount
+	}
+	return nil
+}
+
 type RefundRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TransactionId string                 `protobuf:"bytes,1,opt,name=transaction_id,json=transactionId,proto3" json:"transaction_id,omitempty"`
@@ -1027,7 +1257,7 @@ type RefundRequest struct {
 
 func (x *RefundRequest) Reset() {
 	*x = RefundRequest{}
-	mi := &file_proto_checkout_proto_msgTypes[19]
+	mi := &file_proto_checkout_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1039,7 +1269,7 @@ func (x *RefundRequest) String() string {
 func (*RefundRequest) ProtoMessage() {}
 
 func (x *RefundRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_checkout_proto_msgTypes[19]
+	mi := &file_proto_checkout_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1052,7 +1282,7 @@ func (x *RefundRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefundRequest.ProtoReflect.Descriptor instead.
 func (*RefundRequest) Descriptor() ([]byte, []int) {
-	return file_proto_checkout_proto_rawDescGZIP(), []int{19}
+	return file_proto_checkout_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RefundRequest) GetTransactionId() string {
@@ -1078,7 +1308,7 @@ type RefundResponse struct {
 
 func (x *RefundResponse) Reset() {
 	*x = RefundResponse{}
-	mi := &file_proto_checkout_proto_msgTypes[20]
+	mi := &file_proto_checkout_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1090,7 +1320,7 @@ func (x *RefundResponse) String() string {
 func (*RefundResponse) ProtoMessage() {}
 
 func (x *RefundResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_checkout_proto_msgTypes[20]
+	mi := &file_proto_checkout_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1103,7 +1333,7 @@ func (x *RefundResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefundResponse.ProtoReflect.Descriptor instead.
 func (*RefundResponse) Descriptor() ([]byte, []int) {
-	return file_proto_checkout_proto_rawDescGZIP(), []int{20}
+	return file_proto_checkout_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RefundResponse) GetRefundId() string {
@@ -1123,7 +1353,7 @@ type OrderItem struct {
 
 func (x *OrderItem) Reset() {
 	*x = OrderItem{}
-	mi := &file_proto_checkout_proto_msgTypes[21]
+	mi := &file_proto_checkout_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1135,7 +1365,7 @@ func (x *OrderItem) String() string {
 func (*OrderItem) ProtoMessage() {}
 
 func (x *OrderItem) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_checkout_proto_msgTypes[21]
+	mi := &file_proto_checkout_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1148,7 +1378,7 @@ func (x *OrderItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrderItem.ProtoReflect.Descriptor instead.
 func (*OrderItem) Descriptor() ([]byte, []int) {
-	return file_proto_checkout_proto_rawDescGZIP(), []int{21}
+	return file_proto_checkout_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *OrderItem) GetItem() *CartItem {
@@ -1178,7 +1408,7 @@ type OrderResult struct {
 
 func (x *OrderResult) Reset() {
 	*x = OrderResult{}
-	mi := &file_proto_checkout_proto_msgTypes[22]
+	mi := &file_proto_checkout_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1190,7 +1420,7 @@ func (x *OrderResult) String() string {
 func (*OrderResult) ProtoMessage() {}
 
 func (x *OrderResult) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_checkout_proto_msgTypes[22]
+	mi := &file_proto_checkout_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1203,7 +1433,7 @@ func (x *OrderResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrderResult.ProtoReflect.Descriptor instead.
 func (*OrderResult) Descriptor() ([]byte, []int) {
-	return file_proto_checkout_proto_rawDescGZIP(), []int{22}
+	return file_proto_checkout_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *OrderResult) GetOrderId() string {
@@ -1251,7 +1481,7 @@ type SendOrderConfirmationRequest struct {
 
 func (x *SendOrderConfirmationRequest) Reset() {
 	*x = SendOrderConfirmationRequest{}
-	mi := &file_proto_checkout_proto_msgTypes[23]
+	mi := &file_proto_checkout_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1263,7 +1493,7 @@ func (x *SendOrderConfirmationRequest) String() string {
 func (*SendOrderConfirmationRequest) ProtoMessage() {}
 
 func (x *SendOrderConfirmationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_checkout_proto_msgTypes[23]
+	mi := &file_proto_checkout_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1276,7 +1506,7 @@ func (x *SendOrderConfirmationRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendOrderConfirmationRequest.ProtoReflect.Descriptor instead.
 func (*SendOrderConfirmationRequest) Descriptor() ([]byte, []int) {
-	return file_proto_checkout_proto_rawDescGZIP(), []int{23}
+	return file_proto_checkout_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *SendOrderConfirmationRequest) GetEmail() string {
@@ -1316,7 +1546,7 @@ type PlaceOrderRequest struct {
 
 func (x *PlaceOrderRequest) Reset() {
 	*x = PlaceOrderRequest{}
-	mi := &file_proto_checkout_proto_msgTypes[24]
+	mi := &file_proto_checkout_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1328,7 +1558,7 @@ func (x *PlaceOrderRequest) String() string {
 func (*PlaceOrderRequest) ProtoMessage() {}
 
 func (x *PlaceOrderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_checkout_proto_msgTypes[24]
+	mi := &file_proto_checkout_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1341,7 +1571,7 @@ func (x *PlaceOrderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaceOrderRequest.ProtoReflect.Descriptor instead.
 func (*PlaceOrderRequest) Descriptor() ([]byte, []int) {
-	return file_proto_checkout_proto_rawDescGZIP(), []int{24}
+	return file_proto_checkout_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *PlaceOrderRequest) GetUserId() string {
@@ -1402,7 +1632,7 @@ type PlaceOrderResponse struct {
 
 func (x *PlaceOrderResponse) Reset() {
 	*x = PlaceOrderResponse{}
-	mi := &file_proto_checkout_proto_msgTypes[25]
+	mi := &file_proto_checkout_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1414,7 +1644,7 @@ func (x *PlaceOrderResponse) String() string {
 func (*PlaceOrderResponse) ProtoMessage() {}
 
 func (x *PlaceOrderResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_checkout_proto_msgTypes[25]
+	mi := &file_proto_checkout_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1427,7 +1657,7 @@ func (x *PlaceOrderResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaceOrderResponse.ProtoReflect.Descriptor instead.
 func (*PlaceOrderResponse) Descriptor() ([]byte, []int) {
-	return file_proto_checkout_proto_rawDescGZIP(), []int{25}
+	return file_proto_checkout_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *PlaceOrderResponse) GetOrder() *OrderResult {
@@ -1498,13 +1728,24 @@ const file_proto_checkout_proto_rawDesc = "" +
 	"\x05items\x18\x02 \x03(\v2\x15.hipstershop.CartItemR\x05items\"4\n" +
 	"\x11ShipOrderResponse\x12\x1f\n" +
 	"\vtracking_id\x18\x01 \x01(\tR\n" +
-	"trackingId\"y\n" +
+	"trackingId\"\xa2\x01\n" +
 	"\rChargeRequest\x12*\n" +
 	"\x06amount\x18\x01 \x01(\v2\x12.hipstershop.MoneyR\x06amount\x12<\n" +
 	"\vcredit_card\x18\x02 \x01(\v2\x1b.hipstershop.CreditCardInfoR\n" +
-	"creditCard\"7\n" +
+	"creditCard\x12'\n" +
+	"\x0fidempotency_key\x18\x03 \x01(\tR\x0eidempotencyKey\"j\n" +
 	"\x0eChargeResponse\x12%\n" +
-	"\x0etransaction_id\x18\x01 \x01(\tR\rtransactionId\"b\n" +
+	"\x0etransaction_id\x18\x01 \x01(\tR\rtransactionId\x121\n" +
+	"\x14idempotency_recorded\x18\x02 \x01(\bR\x13idempotencyRecorded\"A\n" +
+	"\x16GetChargeStatusRequest\x12'\n" +
+	"\x0fidempotency_key\x18\x01 \x01(\tR\x0eidempotencyKey\"<\n" +
+	"\x11VoidChargeRequest\x12'\n" +
+	"\x0fidempotency_key\x18\x01 \x01(\tR\x0eidempotencyKey\"\xb6\x01\n" +
+	"\x14ChargeStatusResponse\x12.\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x18.hipstershop.ChargeStateR\x05state\x12%\n" +
+	"\x0etransaction_id\x18\x02 \x01(\tR\rtransactionId\x12\x1b\n" +
+	"\trefund_id\x18\x03 \x01(\tR\brefundId\x12*\n" +
+	"\x06amount\x18\x04 \x01(\v2\x12.hipstershop.MoneyR\x06amount\"b\n" +
 	"\rRefundRequest\x12%\n" +
 	"\x0etransaction_id\x18\x01 \x01(\tR\rtransactionId\x12*\n" +
 	"\x06amount\x18\x02 \x01(\v2\x12.hipstershop.MoneyR\x06amount\"-\n" +
@@ -1533,7 +1774,13 @@ const file_proto_checkout_proto_rawDesc = "" +
 	"account_id\x18\a \x01(\tR\taccountId\x12'\n" +
 	"\x0fidempotency_key\x18\b \x01(\tR\x0eidempotencyKey\"D\n" +
 	"\x12PlaceOrderResponse\x12.\n" +
-	"\x05order\x18\x01 \x01(\v2\x18.hipstershop.OrderResultR\x05order2\xca\x01\n" +
+	"\x05order\x18\x01 \x01(\v2\x18.hipstershop.OrderResultR\x05order*\x98\x01\n" +
+	"\vChargeState\x12\x1c\n" +
+	"\x18CHARGE_STATE_UNSPECIFIED\x10\x00\x12\x1d\n" +
+	"\x19CHARGE_STATE_NOT_RECORDED\x10\x01\x12\x18\n" +
+	"\x14CHARGE_STATE_CHARGED\x10\x02\x12\x19\n" +
+	"\x15CHARGE_STATE_REFUNDED\x10\x03\x12\x17\n" +
+	"\x13CHARGE_STATE_VOIDED\x10\x042\xca\x01\n" +
 	"\vCartService\x12<\n" +
 	"\aAddItem\x12\x1b.hipstershop.AddItemRequest\x1a\x12.hipstershop.Empty\"\x00\x12;\n" +
 	"\aGetCart\x12\x1b.hipstershop.GetCartRequest\x1a\x11.hipstershop.Cart\"\x00\x12@\n" +
@@ -1546,10 +1793,13 @@ const file_proto_checkout_proto_rawDesc = "" +
 	"\aConvert\x12&.hipstershop.CurrencyConversionRequest\x1a\x12.hipstershop.Money\"\x002\xaa\x01\n" +
 	"\x0fShippingService\x12I\n" +
 	"\bGetQuote\x12\x1c.hipstershop.GetQuoteRequest\x1a\x1d.hipstershop.GetQuoteResponse\"\x00\x12L\n" +
-	"\tShipOrder\x12\x1d.hipstershop.ShipOrderRequest\x1a\x1e.hipstershop.ShipOrderResponse\"\x002\x9a\x01\n" +
+	"\tShipOrder\x12\x1d.hipstershop.ShipOrderRequest\x1a\x1e.hipstershop.ShipOrderResponse\"\x002\xca\x02\n" +
 	"\x0ePaymentService\x12C\n" +
 	"\x06Charge\x12\x1a.hipstershop.ChargeRequest\x1a\x1b.hipstershop.ChargeResponse\"\x00\x12C\n" +
-	"\x06Refund\x12\x1a.hipstershop.RefundRequest\x1a\x1b.hipstershop.RefundResponse\"\x002h\n" +
+	"\x06Refund\x12\x1a.hipstershop.RefundRequest\x1a\x1b.hipstershop.RefundResponse\"\x00\x12[\n" +
+	"\x0fGetChargeStatus\x12#.hipstershop.GetChargeStatusRequest\x1a!.hipstershop.ChargeStatusResponse\"\x00\x12Q\n" +
+	"\n" +
+	"VoidCharge\x12\x1e.hipstershop.VoidChargeRequest\x1a!.hipstershop.ChargeStatusResponse\"\x002h\n" +
 	"\fEmailService\x12X\n" +
 	"\x15SendOrderConfirmation\x12).hipstershop.SendOrderConfirmationRequest\x1a\x12.hipstershop.Empty\"\x002b\n" +
 	"\x0fCheckoutService\x12O\n" +
@@ -1568,86 +1818,97 @@ func file_proto_checkout_proto_rawDescGZIP() []byte {
 	return file_proto_checkout_proto_rawDescData
 }
 
-var file_proto_checkout_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_proto_checkout_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_proto_checkout_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_proto_checkout_proto_goTypes = []any{
-	(*Empty)(nil),                          // 0: hipstershop.Empty
-	(*Money)(nil),                          // 1: hipstershop.Money
-	(*Address)(nil),                        // 2: hipstershop.Address
-	(*CreditCardInfo)(nil),                 // 3: hipstershop.CreditCardInfo
-	(*CartItem)(nil),                       // 4: hipstershop.CartItem
-	(*AddItemRequest)(nil),                 // 5: hipstershop.AddItemRequest
-	(*GetCartRequest)(nil),                 // 6: hipstershop.GetCartRequest
-	(*EmptyCartRequest)(nil),               // 7: hipstershop.EmptyCartRequest
-	(*Cart)(nil),                           // 8: hipstershop.Cart
-	(*Product)(nil),                        // 9: hipstershop.Product
-	(*GetProductRequest)(nil),              // 10: hipstershop.GetProductRequest
-	(*CurrencyConversionRequest)(nil),      // 11: hipstershop.CurrencyConversionRequest
-	(*GetSupportedCurrenciesResponse)(nil), // 12: hipstershop.GetSupportedCurrenciesResponse
-	(*GetQuoteRequest)(nil),                // 13: hipstershop.GetQuoteRequest
-	(*GetQuoteResponse)(nil),               // 14: hipstershop.GetQuoteResponse
-	(*ShipOrderRequest)(nil),               // 15: hipstershop.ShipOrderRequest
-	(*ShipOrderResponse)(nil),              // 16: hipstershop.ShipOrderResponse
-	(*ChargeRequest)(nil),                  // 17: hipstershop.ChargeRequest
-	(*ChargeResponse)(nil),                 // 18: hipstershop.ChargeResponse
-	(*RefundRequest)(nil),                  // 19: hipstershop.RefundRequest
-	(*RefundResponse)(nil),                 // 20: hipstershop.RefundResponse
-	(*OrderItem)(nil),                      // 21: hipstershop.OrderItem
-	(*OrderResult)(nil),                    // 22: hipstershop.OrderResult
-	(*SendOrderConfirmationRequest)(nil),   // 23: hipstershop.SendOrderConfirmationRequest
-	(*PlaceOrderRequest)(nil),              // 24: hipstershop.PlaceOrderRequest
-	(*PlaceOrderResponse)(nil),             // 25: hipstershop.PlaceOrderResponse
+	(ChargeState)(0),                       // 0: hipstershop.ChargeState
+	(*Empty)(nil),                          // 1: hipstershop.Empty
+	(*Money)(nil),                          // 2: hipstershop.Money
+	(*Address)(nil),                        // 3: hipstershop.Address
+	(*CreditCardInfo)(nil),                 // 4: hipstershop.CreditCardInfo
+	(*CartItem)(nil),                       // 5: hipstershop.CartItem
+	(*AddItemRequest)(nil),                 // 6: hipstershop.AddItemRequest
+	(*GetCartRequest)(nil),                 // 7: hipstershop.GetCartRequest
+	(*EmptyCartRequest)(nil),               // 8: hipstershop.EmptyCartRequest
+	(*Cart)(nil),                           // 9: hipstershop.Cart
+	(*Product)(nil),                        // 10: hipstershop.Product
+	(*GetProductRequest)(nil),              // 11: hipstershop.GetProductRequest
+	(*CurrencyConversionRequest)(nil),      // 12: hipstershop.CurrencyConversionRequest
+	(*GetSupportedCurrenciesResponse)(nil), // 13: hipstershop.GetSupportedCurrenciesResponse
+	(*GetQuoteRequest)(nil),                // 14: hipstershop.GetQuoteRequest
+	(*GetQuoteResponse)(nil),               // 15: hipstershop.GetQuoteResponse
+	(*ShipOrderRequest)(nil),               // 16: hipstershop.ShipOrderRequest
+	(*ShipOrderResponse)(nil),              // 17: hipstershop.ShipOrderResponse
+	(*ChargeRequest)(nil),                  // 18: hipstershop.ChargeRequest
+	(*ChargeResponse)(nil),                 // 19: hipstershop.ChargeResponse
+	(*GetChargeStatusRequest)(nil),         // 20: hipstershop.GetChargeStatusRequest
+	(*VoidChargeRequest)(nil),              // 21: hipstershop.VoidChargeRequest
+	(*ChargeStatusResponse)(nil),           // 22: hipstershop.ChargeStatusResponse
+	(*RefundRequest)(nil),                  // 23: hipstershop.RefundRequest
+	(*RefundResponse)(nil),                 // 24: hipstershop.RefundResponse
+	(*OrderItem)(nil),                      // 25: hipstershop.OrderItem
+	(*OrderResult)(nil),                    // 26: hipstershop.OrderResult
+	(*SendOrderConfirmationRequest)(nil),   // 27: hipstershop.SendOrderConfirmationRequest
+	(*PlaceOrderRequest)(nil),              // 28: hipstershop.PlaceOrderRequest
+	(*PlaceOrderResponse)(nil),             // 29: hipstershop.PlaceOrderResponse
 }
 var file_proto_checkout_proto_depIdxs = []int32{
-	4,  // 0: hipstershop.AddItemRequest.item:type_name -> hipstershop.CartItem
-	4,  // 1: hipstershop.Cart.items:type_name -> hipstershop.CartItem
-	1,  // 2: hipstershop.Product.price_usd:type_name -> hipstershop.Money
-	1,  // 3: hipstershop.CurrencyConversionRequest.from:type_name -> hipstershop.Money
-	2,  // 4: hipstershop.GetQuoteRequest.address:type_name -> hipstershop.Address
-	4,  // 5: hipstershop.GetQuoteRequest.items:type_name -> hipstershop.CartItem
-	1,  // 6: hipstershop.GetQuoteResponse.cost_usd:type_name -> hipstershop.Money
-	2,  // 7: hipstershop.ShipOrderRequest.address:type_name -> hipstershop.Address
-	4,  // 8: hipstershop.ShipOrderRequest.items:type_name -> hipstershop.CartItem
-	1,  // 9: hipstershop.ChargeRequest.amount:type_name -> hipstershop.Money
-	3,  // 10: hipstershop.ChargeRequest.credit_card:type_name -> hipstershop.CreditCardInfo
-	1,  // 11: hipstershop.RefundRequest.amount:type_name -> hipstershop.Money
-	4,  // 12: hipstershop.OrderItem.item:type_name -> hipstershop.CartItem
-	1,  // 13: hipstershop.OrderItem.cost:type_name -> hipstershop.Money
-	1,  // 14: hipstershop.OrderResult.shipping_cost:type_name -> hipstershop.Money
-	2,  // 15: hipstershop.OrderResult.shipping_address:type_name -> hipstershop.Address
-	21, // 16: hipstershop.OrderResult.items:type_name -> hipstershop.OrderItem
-	22, // 17: hipstershop.SendOrderConfirmationRequest.order:type_name -> hipstershop.OrderResult
-	2,  // 18: hipstershop.PlaceOrderRequest.address:type_name -> hipstershop.Address
-	3,  // 19: hipstershop.PlaceOrderRequest.credit_card:type_name -> hipstershop.CreditCardInfo
-	22, // 20: hipstershop.PlaceOrderResponse.order:type_name -> hipstershop.OrderResult
-	5,  // 21: hipstershop.CartService.AddItem:input_type -> hipstershop.AddItemRequest
-	6,  // 22: hipstershop.CartService.GetCart:input_type -> hipstershop.GetCartRequest
-	7,  // 23: hipstershop.CartService.EmptyCart:input_type -> hipstershop.EmptyCartRequest
-	10, // 24: hipstershop.ProductCatalogService.GetProduct:input_type -> hipstershop.GetProductRequest
-	0,  // 25: hipstershop.CurrencyService.GetSupportedCurrencies:input_type -> hipstershop.Empty
-	11, // 26: hipstershop.CurrencyService.Convert:input_type -> hipstershop.CurrencyConversionRequest
-	13, // 27: hipstershop.ShippingService.GetQuote:input_type -> hipstershop.GetQuoteRequest
-	15, // 28: hipstershop.ShippingService.ShipOrder:input_type -> hipstershop.ShipOrderRequest
-	17, // 29: hipstershop.PaymentService.Charge:input_type -> hipstershop.ChargeRequest
-	19, // 30: hipstershop.PaymentService.Refund:input_type -> hipstershop.RefundRequest
-	23, // 31: hipstershop.EmailService.SendOrderConfirmation:input_type -> hipstershop.SendOrderConfirmationRequest
-	24, // 32: hipstershop.CheckoutService.PlaceOrder:input_type -> hipstershop.PlaceOrderRequest
-	0,  // 33: hipstershop.CartService.AddItem:output_type -> hipstershop.Empty
-	8,  // 34: hipstershop.CartService.GetCart:output_type -> hipstershop.Cart
-	0,  // 35: hipstershop.CartService.EmptyCart:output_type -> hipstershop.Empty
-	9,  // 36: hipstershop.ProductCatalogService.GetProduct:output_type -> hipstershop.Product
-	12, // 37: hipstershop.CurrencyService.GetSupportedCurrencies:output_type -> hipstershop.GetSupportedCurrenciesResponse
-	1,  // 38: hipstershop.CurrencyService.Convert:output_type -> hipstershop.Money
-	14, // 39: hipstershop.ShippingService.GetQuote:output_type -> hipstershop.GetQuoteResponse
-	16, // 40: hipstershop.ShippingService.ShipOrder:output_type -> hipstershop.ShipOrderResponse
-	18, // 41: hipstershop.PaymentService.Charge:output_type -> hipstershop.ChargeResponse
-	20, // 42: hipstershop.PaymentService.Refund:output_type -> hipstershop.RefundResponse
-	0,  // 43: hipstershop.EmailService.SendOrderConfirmation:output_type -> hipstershop.Empty
-	25, // 44: hipstershop.CheckoutService.PlaceOrder:output_type -> hipstershop.PlaceOrderResponse
-	33, // [33:45] is the sub-list for method output_type
-	21, // [21:33] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	5,  // 0: hipstershop.AddItemRequest.item:type_name -> hipstershop.CartItem
+	5,  // 1: hipstershop.Cart.items:type_name -> hipstershop.CartItem
+	2,  // 2: hipstershop.Product.price_usd:type_name -> hipstershop.Money
+	2,  // 3: hipstershop.CurrencyConversionRequest.from:type_name -> hipstershop.Money
+	3,  // 4: hipstershop.GetQuoteRequest.address:type_name -> hipstershop.Address
+	5,  // 5: hipstershop.GetQuoteRequest.items:type_name -> hipstershop.CartItem
+	2,  // 6: hipstershop.GetQuoteResponse.cost_usd:type_name -> hipstershop.Money
+	3,  // 7: hipstershop.ShipOrderRequest.address:type_name -> hipstershop.Address
+	5,  // 8: hipstershop.ShipOrderRequest.items:type_name -> hipstershop.CartItem
+	2,  // 9: hipstershop.ChargeRequest.amount:type_name -> hipstershop.Money
+	4,  // 10: hipstershop.ChargeRequest.credit_card:type_name -> hipstershop.CreditCardInfo
+	0,  // 11: hipstershop.ChargeStatusResponse.state:type_name -> hipstershop.ChargeState
+	2,  // 12: hipstershop.ChargeStatusResponse.amount:type_name -> hipstershop.Money
+	2,  // 13: hipstershop.RefundRequest.amount:type_name -> hipstershop.Money
+	5,  // 14: hipstershop.OrderItem.item:type_name -> hipstershop.CartItem
+	2,  // 15: hipstershop.OrderItem.cost:type_name -> hipstershop.Money
+	2,  // 16: hipstershop.OrderResult.shipping_cost:type_name -> hipstershop.Money
+	3,  // 17: hipstershop.OrderResult.shipping_address:type_name -> hipstershop.Address
+	25, // 18: hipstershop.OrderResult.items:type_name -> hipstershop.OrderItem
+	26, // 19: hipstershop.SendOrderConfirmationRequest.order:type_name -> hipstershop.OrderResult
+	3,  // 20: hipstershop.PlaceOrderRequest.address:type_name -> hipstershop.Address
+	4,  // 21: hipstershop.PlaceOrderRequest.credit_card:type_name -> hipstershop.CreditCardInfo
+	26, // 22: hipstershop.PlaceOrderResponse.order:type_name -> hipstershop.OrderResult
+	6,  // 23: hipstershop.CartService.AddItem:input_type -> hipstershop.AddItemRequest
+	7,  // 24: hipstershop.CartService.GetCart:input_type -> hipstershop.GetCartRequest
+	8,  // 25: hipstershop.CartService.EmptyCart:input_type -> hipstershop.EmptyCartRequest
+	11, // 26: hipstershop.ProductCatalogService.GetProduct:input_type -> hipstershop.GetProductRequest
+	1,  // 27: hipstershop.CurrencyService.GetSupportedCurrencies:input_type -> hipstershop.Empty
+	12, // 28: hipstershop.CurrencyService.Convert:input_type -> hipstershop.CurrencyConversionRequest
+	14, // 29: hipstershop.ShippingService.GetQuote:input_type -> hipstershop.GetQuoteRequest
+	16, // 30: hipstershop.ShippingService.ShipOrder:input_type -> hipstershop.ShipOrderRequest
+	18, // 31: hipstershop.PaymentService.Charge:input_type -> hipstershop.ChargeRequest
+	23, // 32: hipstershop.PaymentService.Refund:input_type -> hipstershop.RefundRequest
+	20, // 33: hipstershop.PaymentService.GetChargeStatus:input_type -> hipstershop.GetChargeStatusRequest
+	21, // 34: hipstershop.PaymentService.VoidCharge:input_type -> hipstershop.VoidChargeRequest
+	27, // 35: hipstershop.EmailService.SendOrderConfirmation:input_type -> hipstershop.SendOrderConfirmationRequest
+	28, // 36: hipstershop.CheckoutService.PlaceOrder:input_type -> hipstershop.PlaceOrderRequest
+	1,  // 37: hipstershop.CartService.AddItem:output_type -> hipstershop.Empty
+	9,  // 38: hipstershop.CartService.GetCart:output_type -> hipstershop.Cart
+	1,  // 39: hipstershop.CartService.EmptyCart:output_type -> hipstershop.Empty
+	10, // 40: hipstershop.ProductCatalogService.GetProduct:output_type -> hipstershop.Product
+	13, // 41: hipstershop.CurrencyService.GetSupportedCurrencies:output_type -> hipstershop.GetSupportedCurrenciesResponse
+	2,  // 42: hipstershop.CurrencyService.Convert:output_type -> hipstershop.Money
+	15, // 43: hipstershop.ShippingService.GetQuote:output_type -> hipstershop.GetQuoteResponse
+	17, // 44: hipstershop.ShippingService.ShipOrder:output_type -> hipstershop.ShipOrderResponse
+	19, // 45: hipstershop.PaymentService.Charge:output_type -> hipstershop.ChargeResponse
+	24, // 46: hipstershop.PaymentService.Refund:output_type -> hipstershop.RefundResponse
+	22, // 47: hipstershop.PaymentService.GetChargeStatus:output_type -> hipstershop.ChargeStatusResponse
+	22, // 48: hipstershop.PaymentService.VoidCharge:output_type -> hipstershop.ChargeStatusResponse
+	1,  // 49: hipstershop.EmailService.SendOrderConfirmation:output_type -> hipstershop.Empty
+	29, // 50: hipstershop.CheckoutService.PlaceOrder:output_type -> hipstershop.PlaceOrderResponse
+	37, // [37:51] is the sub-list for method output_type
+	23, // [23:37] is the sub-list for method input_type
+	23, // [23:23] is the sub-list for extension type_name
+	23, // [23:23] is the sub-list for extension extendee
+	0,  // [0:23] is the sub-list for field type_name
 }
 
 func init() { file_proto_checkout_proto_init() }
@@ -1660,13 +1921,14 @@ func file_proto_checkout_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_checkout_proto_rawDesc), len(file_proto_checkout_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   26,
+			NumEnums:      1,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   7,
 		},
 		GoTypes:           file_proto_checkout_proto_goTypes,
 		DependencyIndexes: file_proto_checkout_proto_depIdxs,
+		EnumInfos:         file_proto_checkout_proto_enumTypes,
 		MessageInfos:      file_proto_checkout_proto_msgTypes,
 	}.Build()
 	File_proto_checkout_proto = out.File

@@ -121,14 +121,43 @@ service ShippingService {
 }
 
 // --- Payment ---
+// Client copy of payment-service's proto/payment.proto (messages and field numbers must stay equal).
 
 message ChargeRequest {
   Money amount = 1;
   CreditCardInfo credit_card = 2;
+  // Optional (additive). With a key payment-service charges at most once per key. Checkout sends the order id;
+  // never a session token or personal data (the key is stored and logged there).
+  string idempotency_key = 3;
 }
 
 message ChargeResponse {
   string transaction_id = 1;
+  // true only when the charge is stored under the request's idempotency_key: a repeat then charges nothing new.
+  bool idempotency_recorded = 2;
+}
+
+enum ChargeState {
+  CHARGE_STATE_UNSPECIFIED = 0; // never sent; treat it, and any value not listed here, as "outcome unknown"
+  CHARGE_STATE_NOT_RECORDED = 1; // nothing under the key at the time of the read: NOT final
+  CHARGE_STATE_CHARGED = 2;      // the money is taken
+  CHARGE_STATE_REFUNDED = 3;     // it was taken and has been refunded; final
+  CHARGE_STATE_VOIDED = 4;       // closed by VoidCharge before anything was taken; final
+}
+
+message GetChargeStatusRequest {
+  string idempotency_key = 1;
+}
+
+message VoidChargeRequest {
+  string idempotency_key = 1;
+}
+
+message ChargeStatusResponse {
+  ChargeState state = 1;
+  string transaction_id = 2; // CHARGED and REFUNDED
+  string refund_id = 3;      // REFUNDED
+  Money amount = 4;          // CHARGED and REFUNDED: the amount that was charged
 }
 
 message RefundRequest {
@@ -145,6 +174,11 @@ service PaymentService {
   // Added with the payment decline-and-refund change (additive). Idempotent
   // per transaction_id. Used to compensate a charge when shipping fails.
   rpc Refund(RefundRequest) returns (RefundResponse) {}
+  // What is recorded under an idempotency key (read only). Asked after an unclear Charge.
+  rpc GetChargeStatus(GetChargeStatusRequest) returns (ChargeStatusResponse) {}
+  // Closes an idempotency key (idempotent): once it answered OK no money is held under the key and no Charge with
+  // it will ever succeed.
+  rpc VoidCharge(VoidChargeRequest) returns (ChargeStatusResponse) {}
 }
 
 // --- Email ---
