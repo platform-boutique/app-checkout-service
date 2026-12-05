@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"time"
 
 	"checkout-service/internal/money"
 	"checkout-service/internal/obs"
@@ -147,15 +146,19 @@ func (s *Service) PlaceOrder(ctx context.Context, req *pb.PlaceOrderRequest) (*p
 	}
 
 	cctx, _, endCharge := startStep(ctx, "charge", orderID, false, attrCurrency.String(req.UserCurrency))
-	txID, err := s.chargeCard(cctx, total, req.CreditCard)
-	endCharge(err)
-	if err != nil {
-		log.WithContext(ctx).WithError(err).Warn("[PlaceOrder] charge failed")
-		st := toStatus(err)
+	txID, failure := s.chargeOrder(cctx, orderID, total, req.CreditCard)
+	if failure != nil {
+		endCharge(failure.cause)
+		log.WithContext(ctx).WithField("order_id", orderID).WithError(failure.cause).Warn("[PlaceOrder] charge failed")
+		st := failure.status()
 		s.releaseStock(ctx, orderID)
-		s.failOrder(ctx, orderID, st)
+		// With money possibly held the order is neither paid nor unpaid: it stays PENDING (see charge.go).
+		if !failure.unresolved {
+			s.failOrder(ctx, orderID, st)
+		}
 		return nil, st
 	}
+	endCharge(nil)
 	log.WithContext(ctx).WithFields(logrus.Fields{"order_id": orderID, "transaction_id": txID}).Info("payment went through")
 
 	sctx, _, endShip := startStep(ctx, "ship", orderID, false, attrItems.Int(len(prep.cartItems)))
@@ -360,20 +363,6 @@ func (s *Service) convertCurrency(ctx context.Context, from *pb.Money, toCurrenc
 	return result, nil
 }
 
-func (s *Service) chargeCard(ctx context.Context, amount *pb.Money, paymentInfo *pb.CreditCardInfo) (string, error) {
-	ctx, cancel := withTimeout(ctx, chargeTimeout)
-	defer cancel()
-	resp, err := pb.NewPaymentServiceClient(s.PaymentConn).Charge(ctx, &pb.ChargeRequest{
-		Amount:     amount,
-		CreditCard: paymentInfo,
-	})
-	paymentsTotal.WithLabelValues(chargeOutcome(err)).Inc()
-	if err != nil {
-		return "", newCallError("payment", fmt.Errorf("could not charge the card: %w", err))
-	}
-	return resp.GetTransactionId(), nil
-}
-
 func (s *Service) sendOrderConfirmation(ctx context.Context, email string, order *pb.OrderResult) error {
 	ctx, cancel := withTimeout(ctx, emailTimeout)
 	defer cancel()
@@ -396,11 +385,6 @@ func (s *Service) shipOrder(ctx context.Context, address *pb.Address, items []*p
 	}
 	return resp.GetTrackingId(), nil
 }
-
-// refundTimeout bounds the compensation call. The refund runs on a context
-// detached from the caller's, so a caller that gave up (or whose deadline was
-// used up by the failed shipment) does not leave the customer charged.
-const refundTimeout = 10 * time.Second
 
 // refundCharge asks payment-service to refund a charge (idempotent per transaction id).
 func (s *Service) refundCharge(ctx context.Context, txID string, amount *pb.Money) (string, error) {
@@ -432,7 +416,7 @@ func (s *Service) compensate(ctx context.Context, orderID, txID string, amount *
 		return withNote(cause, fmt.Sprintf("your payment (reference %s) was charged and the refund is pending", txID))
 	}
 	fields.WithField("refund_id", refundID).Info("charge refunded after a failed order")
-	return withNote(cause, "your payment has been refunded")
+	return withNote(cause, refundedNote)
 }
 
 // withNote appends a note to the message of a status error, keeping its code.

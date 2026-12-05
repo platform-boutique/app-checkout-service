@@ -114,6 +114,7 @@ func TestDeadlines_CompensationCallsAreBounded(t *testing.T) {
 
 // A caller deadline that is shorter than the bound wins: the bound only ever shortens.
 func TestDeadlines_ShorterCallerDeadlineWins(t *testing.T) {
+	setForTest(t, &minChargeBudget, 0) // a 1 s caller would not be charged at all (charge_test.go)
 	m := defaultMocks()
 	m.calls = &callLog{}
 	svc, cleanup := startMockServers(t, m)
