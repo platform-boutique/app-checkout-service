@@ -53,7 +53,7 @@ Errors of the saga and idempotency (own messages, not passed through from a down
 | same key, order-service lookup fails | `UNAVAILABLE` / `INTERNAL` | as for `CreateOrder` |
 | less than 6 s of the request left at the charge | `UNAVAILABLE` (`CANCELED` if the caller left) | `there was not enough time left to take the payment, you have not been charged, please retry` |
 | the charge was unclear and the money was given back | the code of the failed charge, mapped as above | `...; your payment has been refunded` |
-| the charge stayed unclear (`CHARGE UNRESOLVED`) | the code of the failed charge, mapped as above (typically `UNAVAILABLE`) | `we could not confirm whether your payment (reference <order id>) was taken` |
+| the charge stayed unclear (`CHARGE UNRESOLVED`) | `ABORTED` (do not place the order again: a new form would charge twice) | `we could not confirm whether your payment (reference <order id>) was taken` |
 
 ### Charging
 

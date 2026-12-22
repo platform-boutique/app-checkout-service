@@ -95,8 +95,9 @@ func (f *chargeFailure) status() error {
 	}
 	st := toStatus(f.cause)
 	if f.unresolved && f.note != "" {
-		// Only the note: "temporarily unavailable, please retry" would invite paying a second time.
-		return status.Error(status.Code(st), f.note)
+		// Only the note, and ABORTED ("do not place it again", the same code as an order already in flight): the code of the
+		// failed charge, typically UNAVAILABLE, makes a caller retry, and a new form carries a new key and would charge twice.
+		return status.Error(codes.Aborted, f.note)
 	}
 	if f.note != "" {
 		st = withNote(st, f.note)

@@ -12,6 +12,7 @@ A `Charge` that timed out or lost its connection was handled like a decline: the
 - No `Charge` is sent while less than 6 s of the request are left; the stages before it share one budget of 5 s.
 - A charge without a clear answer is settled as payment-service's contract says (table in [API](../api.md#charging)). `GetChargeStatus` and `VoidCharge` run detached from the caller. `NOT_RECORDED` allows one more `Charge` under the same key; an order is marked `FAILED` only after `VoidCharge` answered `OK` (3 attempts).
 - When `VoidCharge` never answers, the stock is released, the order stays `PENDING` and `CHARGE UNRESOLVED` is logged.
+  The caller gets `ABORTED` with the note (decided 2026-12-22), not the code of the failed charge: `UNAVAILABLE` invites a retry, and a retry from a new form carries a new key and could charge twice. The frontend shows "your order is being processed" for `ABORTED` and does not retry.
 - Against a payment-service without charge records (`UNIMPLEMENTED`, `charge_records_disabled`) the order fails as before.
 - `Charge` gets 5.5 s, status and void 3 s each, `Refund` 4.5 s: just above what payment-service can take with its default `DB_TIMEOUT_MS` of 2 s.
 - The cart is emptied detached from the caller. The shutdown drain is 60 s, above the 58 s the work after a charge can take; the pod needs `terminationGracePeriodSeconds: 75`.
