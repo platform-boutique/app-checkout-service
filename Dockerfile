@@ -1,6 +1,6 @@
 # --- Stage 1: Build ---
 # BuildKit sets TARGETOS/TARGETARCH from --platform, so the same Dockerfile builds amd64 and arm64.
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS builder
 ARG TARGETOS TARGETARCH
 # Build identity, linked into internal/obs (a -X for a symbol the binary does not have is ignored by the linker)
 ARG SERVICE_VERSION=dev
