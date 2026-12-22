@@ -268,27 +268,44 @@ func TestSamplerFromEnvironment(t *testing.T) {
 	}
 }
 
-// An uncaught panic is one JSON error line, then the panic goes on.
+// An uncaught panic is one JSON error line with the stack inside the object, then the process ends like a panicking one.
 func TestRecoverLogsPanicAsJSON(t *testing.T) {
+	defer func(f func(int)) { exit = f }(exit)
+	var codes []int
+	exit = func(c int) { codes = append(codes, c) }
 	sink := &syncBuf{}
 	reg := newReg()
-	x := Start(context.Background(), Options{Service: "svc", Loggers: []*logrus.Logger{logrus.New()}, Registerer: reg, Gatherer: reg, NoMetricsServer: true, Out: sink})
+	l := logrus.New()
+	x := Start(context.Background(), Options{Service: "svc", Loggers: []*logrus.Logger{l}, Registerer: reg, Gatherer: reg, NoMetricsServer: true, Out: sink})
 	defer x.Shutdown()
+	check := func(want string) {
+		t.Helper()
+		lines := strings.Split(strings.TrimSpace(sink.String()), "\n")
+		var m map[string]any
+		if err := json.Unmarshal([]byte(lines[len(lines)-1]), &m); err != nil {
+			t.Fatal(err)
+		}
+		if m["message"] != "panic" || m["error"] != want || m["severity"] != "error" {
+			t.Fatalf("%v", m)
+		}
+		if stack, _ := m["stack"].(string); !strings.Contains(stack, "obs_test.go") {
+			t.Errorf("stack without the place of the panic: %q", m["stack"])
+		}
+	}
 	func() {
-		defer func() {
-			if r := recover(); r != "kaboom" {
-				t.Fatalf("panic not re-raised: %v", r)
-			}
-		}()
 		defer x.Recover()
 		panic("kaboom")
 	}()
-	lines := strings.Split(strings.TrimSpace(sink.String()), "\n")
-	var m map[string]any
-	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &m); err != nil {
-		t.Fatal(err)
-	}
-	if m["message"] != "panic" || m["error"] != "kaboom" || m["severity"] != "error" {
-		t.Fatalf("%v", m)
+	check("kaboom")
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer LogPanic(l)
+		panic("in a goroutine")
+	}()
+	<-done
+	check("in a goroutine")
+	if len(codes) != 2 || codes[0] != 2 || codes[1] != 2 {
+		t.Errorf("exit codes %v, want 2 twice", codes)
 	}
 }

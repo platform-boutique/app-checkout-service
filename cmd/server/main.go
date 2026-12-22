@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,8 +27,10 @@ import (
 
 var log = logrus.New()
 
-// drainTimeout is how long in-flight calls (a card charge must finish) get after SIGTERM.
-const drainTimeout = 15 * time.Second
+// drainTimeout is how long in-flight calls get after SIGTERM. It covers everything PlaceOrder can still do once it has
+// started a charge (checkout.PostChargeBudget, 58 s in the worst case: unclear charge, voids, stock release, FailOrder),
+// also when the caller has gone. The pod's terminationGracePeriodSeconds must be longer: see docs/operations.md.
+const drainTimeout = 60 * time.Second
 
 func main() {
 	// `checkout-service healthcheck` is the container health probe: exit 0 only while the server reports SERVING.
@@ -124,7 +127,14 @@ func run(port string) error {
 		if err != nil {
 			return err
 		}
-		pub, err := checkout.NewKafkaPublisher(brokers, topic)
+		security := checkout.SecurityFromEnv(os.Getenv)
+		if err := security.Validate(); err != nil {
+			return err
+		}
+		if ignored := security.Ignored(); len(ignored) > 0 {
+			log.Warnf("%s set but not used with KAFKA_SECURITY_PROTOCOL=%s", strings.Join(ignored, ", "), security.Protocol)
+		}
+		pub, err := checkout.NewKafkaPublisher(brokers, topic, security)
 		if err != nil {
 			return fmt.Errorf("kafka producer: %w", err)
 		}
@@ -139,7 +149,7 @@ func run(port string) error {
 				log.Info("kafka producer flushed and closed")
 			}
 		}()
-		log.Infof("order events enabled (topic %s, brokers %s)", topic, os.Getenv("KAFKA_BROKERS"))
+		log.Infof("order events enabled (topic %s, brokers %s, %s)", topic, os.Getenv("KAFKA_BROKERS"), security.Describe())
 	} else {
 		log.Info("order events disabled: KAFKA_BROKERS is not set, no event is published and email-service is called directly")
 	}
@@ -159,13 +169,20 @@ func run(port string) error {
 	sigCtx, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stopSignals()
 	go func() {
+		defer obs.LogPanic(log)
 		<-sigCtx.Done()
 		log.Info("shutdown signal received, draining")
 		stopped := make(chan struct{})
-		go func() { srv.GracefulStop(); close(stopped) }()
+		go func() {
+			defer obs.LogPanic(log)
+			srv.GracefulStop()
+			close(stopped)
+		}()
 		select {
 		case <-stopped:
+			log.Info("in-flight calls finished")
 		case <-time.After(drainTimeout):
+			log.Errorf("calls still running after %s, closing their connections", drainTimeout)
 			srv.Stop()
 		}
 	}()

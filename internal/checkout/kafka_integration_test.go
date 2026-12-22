@@ -5,6 +5,7 @@ package checkout
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -89,7 +90,8 @@ func closePublisher(t *testing.T, pub *KafkaPublisher) {
 
 func TestKafka_PlaceOrder_PublishesRealEvent_ReadBack(t *testing.T) {
 	brokers := testBrokers(t)
-	pub, err := NewKafkaPublisher(brokers, OrdersPlacedTopic)
+	declareTopic(t, brokers, OrdersPlacedTopic)
+	pub, err := NewKafkaPublisher(brokers, OrdersPlacedTopic, Security{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +166,8 @@ func TestKafka_PlaceOrder_PublishesRealEvent_ReadBack(t *testing.T) {
 // The same key always lands on the same partition (ordering per order id).
 func TestKafka_SameKeySamePartition(t *testing.T) {
 	brokers := testBrokers(t)
-	pub, err := NewKafkaPublisher(brokers, OrdersPlacedTopic)
+	declareTopic(t, brokers, OrdersPlacedTopic)
+	pub, err := NewKafkaPublisher(brokers, OrdersPlacedTopic, Security{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +213,8 @@ func TestKafka_TopicPrefix_RecordLandsInPrefixedTopic(t *testing.T) {
 	if err != nil || topic != prefix+OrdersPlacedTopic {
 		t.Fatalf("TopicName(%q) = %q, %v", prefix, topic, err)
 	}
-	pub, err := NewKafkaPublisher(brokers, topic)
+	declareTopic(t, brokers, topic)
+	pub, err := NewKafkaPublisher(brokers, topic, Security{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,51 +230,66 @@ func TestKafka_TopicPrefix_RecordLandsInPrefixedTopic(t *testing.T) {
 	}
 }
 
-// CODE-09 / TEST-02 against a real broker: the first Publish creates the missing topic (the broker's default
-// partitions) before the record is sent, asking again is harmless, and the record is read back from it.
-func TestKafka_FirstPublishCreatesTheTopic(t *testing.T) {
+// KF-8 against a real broker (one that creates topics automatically when asked to): publishing to a topic that is not
+// declared fails within the bound and creates nothing.
+func TestKafka_MissingTopic_PublishFailsAndCreatesNothing(t *testing.T) {
 	brokers := testBrokers(t)
-	topic := "it-create-" + EventID(time.Now().String())[:8] + "." + OrdersPlacedTopic
-	pub, err := NewKafkaPublisher(brokers, topic)
+	topic := "it-missing-" + EventID(time.Now().String())[:8] + "." + OrdersPlacedTopic
+	pub, err := NewKafkaPublisher(brokers, topic, Security{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer closePublisher(t, pub)
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = pub.Close(ctx)
+	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), publishTimeout)
 	defer cancel()
-	// Ask for the topic explicitly first, as the publisher does on its first Publish: it must not exist yet.
-	meta := func() *kmsg.MetadataResponseTopic {
-		req := kmsg.NewMetadataRequest()
-		rt := kmsg.NewMetadataRequestTopic()
-		rt.Topic = &topic
-		req.Topics = append(req.Topics, rt)
-		req.AllowAutoTopicCreation = false
-		resp, err := pub.client.Request(ctx, &req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return &resp.(*kmsg.MetadataResponse).Topics[0]
+	start := time.Now()
+	err = pub.Publish(ctx, Message{Key: "k", Value: []byte(`{"n":1}`)})
+	t.Logf("publish to a missing topic after %v: %v", time.Since(start).Round(time.Millisecond), err)
+	if err == nil || !strings.Contains(err.Error(), "it is declared outside the service") {
+		t.Fatalf("publish to a topic that was not declared: %v", err)
 	}
-	if mt := meta(); kerr.ErrorForCode(mt.ErrorCode) == nil {
-		t.Fatalf("topic %s exists before the first publish", topic)
-	}
-	key := "order-create-" + EventID(time.Now().String())
-	if err := pub.Publish(ctx, Message{Key: key, Value: []byte(`{"n":1}`)}); err != nil {
+	meta := kmsg.NewPtrMetadataRequest()
+	meta.AllowAutoTopicCreation = false
+	rt := kmsg.NewMetadataRequestTopic()
+	rt.Topic = &topic
+	meta.Topics = append(meta.Topics, rt)
+	mctx, mcancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer mcancel()
+	resp, err := meta.RequestWith(mctx, pub.client)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !pub.topicReady.Load() {
-		t.Error("the publisher did not mark the topic as ready after creating it")
+	if got := kerr.ErrorForCode(resp.Topics[0].ErrorCode); !errors.Is(got, kerr.UnknownTopicOrPartition) {
+		t.Errorf("after the publish the topic answers %v, want UNKNOWN_TOPIC_OR_PARTITION", got)
 	}
-	if mt := meta(); kerr.ErrorForCode(mt.ErrorCode) != nil || len(mt.Partitions) != 3 {
-		t.Errorf("topic after the publish: error %v, %d partitions (want the broker default of the test broker, 3)", kerr.ErrorForCode(mt.ErrorCode), len(mt.Partitions))
+}
+
+// declareTopic creates a topic the way whoever runs the broker does (the service never does, KF-8). An existing topic
+// is left as it is.
+func declareTopic(t *testing.T, brokers []string, topic string) {
+	t.Helper()
+	cl, err := kgo.NewClient(kgo.SeedBrokers(brokers...))
+	if err != nil {
+		t.Fatal(err)
 	}
-	// A second creation request is success (TOPIC_ALREADY_EXISTS).
-	if err := ensureTopic(ctx, pub.client, topic); err != nil {
-		t.Errorf("ensureTopic on an existing topic: %v", err)
+	defer cl.Close()
+	req := kmsg.NewPtrCreateTopicsRequest()
+	rt := kmsg.NewCreateTopicsRequestTopic()
+	rt.Topic, rt.NumPartitions, rt.ReplicationFactor = topic, 6, 1
+	req.Topics = append(req.Topics, rt)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	resp, err := req.RequestWith(ctx, cl)
+	if err != nil {
+		t.Fatalf("declare topic %s: %v", topic, err)
 	}
-	if rec := readBackTopic(t, brokers, topic, key); rec.Topic != topic {
-		t.Errorf("topic = %q", rec.Topic)
+	if ke := kerr.ErrorForCode(resp.Topics[0].ErrorCode); ke != nil && !errors.Is(ke, kerr.TopicAlreadyExists) {
+		t.Fatalf("declare topic %s: %v", topic, ke)
 	}
 }
 
@@ -284,7 +303,7 @@ func total(m map[int32]int) (n int) {
 // A broker that is down: the producer is created anyway, PlaceOrder succeeds within the
 // bound and the failure is logged. Nothing listens on 127.0.0.1:1.
 func TestKafka_BrokerDown_PlaceOrderStillSucceedsWithinBound(t *testing.T) {
-	pub, err := NewKafkaPublisher([]string{"127.0.0.1:1"}, OrdersPlacedTopic)
+	pub, err := NewKafkaPublisher([]string{"127.0.0.1:1"}, OrdersPlacedTopic, Security{})
 	if err != nil {
 		t.Fatalf("a producer for a dead broker must still be created (lazy connect): %v", err)
 	}

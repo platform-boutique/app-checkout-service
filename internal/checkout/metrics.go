@@ -22,7 +22,7 @@ var (
 	// paymentsTotal counts the card charge of every order that got that far, by outcome (see chargeOutcome).
 	paymentsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "checkout_payments_total",
-		Help: "Card charges by outcome: success, declined, rejected, unavailable, canceled, error.",
+		Help: "Orders that reached the charge by outcome: success, declined, rejected, unavailable, canceled, error.",
 	}, []string{"outcome"})
 	// refundsTotal counts the compensation of a charge after a later step failed.
 	refundsTotal = promauto.NewCounterVec(prometheus.CounterOpts{

@@ -45,7 +45,9 @@ resources:
   limits:   { cpu: "500m", memory: 128Mi }
 ```
 
-**Config / secrets:** no secrets. All six downstream addresses + observability endpoints belong in values (`dependencies.*`, `monitoring.*`) rendered into env.
+**Config / secrets:** all downstream addresses and observability endpoints belong in values (`dependencies.*`, `monitoring.*`) rendered into env. With the cluster's Kafka the pod also needs the TLS bootstrap address in `KAFKA_BROKERS`, `KAFKA_SECURITY_PROTOCOL=SASL_SSL`, `KAFKA_SASL_MECHANISM=SCRAM-SHA-512`, `KAFKA_SASL_USERNAME`, `KAFKA_SASL_PASSWORD` from a Secret, the cluster CA mounted as a file named by `KAFKA_SSL_CA_FILE`, a `KafkaUser` with `Write` and `Describe` on the topic, a `KafkaTopic` `orders.placed` (with the prefix, 6 partitions) and egress to the brokers. Set `OTEL_LOGS_EXPORTER=none` where a collector reads stdout.
+
+**Shutdown:** `terminationGracePeriodSeconds: 75` (preStop sleep 5 s, drain 60 s, two flushes of 4 s, margin; see [Operations](operations.md#shutdown)). The chart's 30 s is too short for this release.
 
 **Telemetry:** pushed, not scraped — OTLP/gRPC to Alloy (`global.monitoring.otlpEndpoint`), profiles to Alloy `:4040`. Metrics carry `job="checkout-service"` and `instance=<pod>`; no scrape annotations or `ServiceMonitor` are needed.
 

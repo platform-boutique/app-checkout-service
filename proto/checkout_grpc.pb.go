@@ -579,8 +579,10 @@ var ShippingService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	PaymentService_Charge_FullMethodName = "/hipstershop.PaymentService/Charge"
-	PaymentService_Refund_FullMethodName = "/hipstershop.PaymentService/Refund"
+	PaymentService_Charge_FullMethodName          = "/hipstershop.PaymentService/Charge"
+	PaymentService_Refund_FullMethodName          = "/hipstershop.PaymentService/Refund"
+	PaymentService_GetChargeStatus_FullMethodName = "/hipstershop.PaymentService/GetChargeStatus"
+	PaymentService_VoidCharge_FullMethodName      = "/hipstershop.PaymentService/VoidCharge"
 )
 
 // PaymentServiceClient is the client API for PaymentService service.
@@ -591,6 +593,11 @@ type PaymentServiceClient interface {
 	// Added with the payment decline-and-refund change (additive). Idempotent
 	// per transaction_id. Used to compensate a charge when shipping fails.
 	Refund(ctx context.Context, in *RefundRequest, opts ...grpc.CallOption) (*RefundResponse, error)
+	// What is recorded under an idempotency key (read only). Asked after an unclear Charge.
+	GetChargeStatus(ctx context.Context, in *GetChargeStatusRequest, opts ...grpc.CallOption) (*ChargeStatusResponse, error)
+	// Closes an idempotency key (idempotent): once it answered OK no money is held under the key and no Charge with
+	// it will ever succeed.
+	VoidCharge(ctx context.Context, in *VoidChargeRequest, opts ...grpc.CallOption) (*ChargeStatusResponse, error)
 }
 
 type paymentServiceClient struct {
@@ -621,6 +628,26 @@ func (c *paymentServiceClient) Refund(ctx context.Context, in *RefundRequest, op
 	return out, nil
 }
 
+func (c *paymentServiceClient) GetChargeStatus(ctx context.Context, in *GetChargeStatusRequest, opts ...grpc.CallOption) (*ChargeStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ChargeStatusResponse)
+	err := c.cc.Invoke(ctx, PaymentService_GetChargeStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *paymentServiceClient) VoidCharge(ctx context.Context, in *VoidChargeRequest, opts ...grpc.CallOption) (*ChargeStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ChargeStatusResponse)
+	err := c.cc.Invoke(ctx, PaymentService_VoidCharge_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // PaymentServiceServer is the server API for PaymentService service.
 // All implementations must embed UnimplementedPaymentServiceServer
 // for forward compatibility.
@@ -629,6 +656,11 @@ type PaymentServiceServer interface {
 	// Added with the payment decline-and-refund change (additive). Idempotent
 	// per transaction_id. Used to compensate a charge when shipping fails.
 	Refund(context.Context, *RefundRequest) (*RefundResponse, error)
+	// What is recorded under an idempotency key (read only). Asked after an unclear Charge.
+	GetChargeStatus(context.Context, *GetChargeStatusRequest) (*ChargeStatusResponse, error)
+	// Closes an idempotency key (idempotent): once it answered OK no money is held under the key and no Charge with
+	// it will ever succeed.
+	VoidCharge(context.Context, *VoidChargeRequest) (*ChargeStatusResponse, error)
 	mustEmbedUnimplementedPaymentServiceServer()
 }
 
@@ -644,6 +676,12 @@ func (UnimplementedPaymentServiceServer) Charge(context.Context, *ChargeRequest)
 }
 func (UnimplementedPaymentServiceServer) Refund(context.Context, *RefundRequest) (*RefundResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Refund not implemented")
+}
+func (UnimplementedPaymentServiceServer) GetChargeStatus(context.Context, *GetChargeStatusRequest) (*ChargeStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetChargeStatus not implemented")
+}
+func (UnimplementedPaymentServiceServer) VoidCharge(context.Context, *VoidChargeRequest) (*ChargeStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method VoidCharge not implemented")
 }
 func (UnimplementedPaymentServiceServer) mustEmbedUnimplementedPaymentServiceServer() {}
 func (UnimplementedPaymentServiceServer) testEmbeddedByValue()                        {}
@@ -702,6 +740,42 @@ func _PaymentService_Refund_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _PaymentService_GetChargeStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetChargeStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaymentServiceServer).GetChargeStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PaymentService_GetChargeStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaymentServiceServer).GetChargeStatus(ctx, req.(*GetChargeStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _PaymentService_VoidCharge_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(VoidChargeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(PaymentServiceServer).VoidCharge(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: PaymentService_VoidCharge_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(PaymentServiceServer).VoidCharge(ctx, req.(*VoidChargeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // PaymentService_ServiceDesc is the grpc.ServiceDesc for PaymentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -716,6 +790,14 @@ var PaymentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Refund",
 			Handler:    _PaymentService_Refund_Handler,
+		},
+		{
+			MethodName: "GetChargeStatus",
+			Handler:    _PaymentService_GetChargeStatus_Handler,
+		},
+		{
+			MethodName: "VoidCharge",
+			Handler:    _PaymentService_VoidCharge_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

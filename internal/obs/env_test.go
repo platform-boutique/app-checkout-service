@@ -76,6 +76,21 @@ func TestProfilingMatrix(t *testing.T) {
 	}
 }
 
+func TestLogsExporter(t *testing.T) {
+	for value, want := range map[string]struct {
+		off         bool
+		unsupported string
+	}{
+		"": {}, "otlp": {}, "OTLP": {}, "none": {off: true}, " None ": {off: true},
+		"console": {unsupported: "console"}, "otlp,console": {unsupported: "otlp,console"},
+	} {
+		s := LoadSettings("svc", env(map[string]string{"OTEL_LOGS_EXPORTER": value}))
+		if s.LogPushOff != want.off || s.LogsExporterUnsupported != want.unsupported {
+			t.Errorf("OTEL_LOGS_EXPORTER=%q: off=%v unsupported=%q", value, s.LogPushOff, s.LogsExporterUnsupported)
+		}
+	}
+}
+
 func TestDefaultsAndOverrides(t *testing.T) {
 	s := LoadSettings("checkout-service", env(map[string]string{"HOSTNAME": "pod-1"}))
 	if s.Service != "checkout-service" || s.Environment != "local" || s.Instance != "pod-1" {

@@ -18,7 +18,8 @@ import (
 // server span, named `saga <step>` (low cardinality, no ids in the name):
 //
 //	forward steps:  prepare, create_order, reserve_stock, charge, ship, commit_stock, confirm_order, empty_cart, send_confirmation
-//	compensations:  refund, release_stock, fail_order   (attribute checkout.compensation=true)
+//	unclear charge: check_charge (child of charge)
+//	compensations:  void_charge, refund, release_stock, fail_order   (attribute checkout.compensation=true)
 //
 // The otelgrpc client spans of the calls inside a step become children of the step span.
 // Attributes carry ids and counts only: never an email, address, card data, name or token.

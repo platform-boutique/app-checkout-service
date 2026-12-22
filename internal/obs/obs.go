@@ -2,7 +2,6 @@ package obs
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -51,7 +50,7 @@ type Obs struct {
 }
 
 // Start applies the environment contract and starts what it asks for, in this order:
-// JSON logger (level from LOG_LEVEL), "starting" line with version and commit, W3C
+// JSON logger (level from LOG_LEVEL; the library loggers write through it), "starting" line with version and commit, W3C
 // propagator, build_info, OTLP pipelines (only with a valid OTEL_EXPORTER_OTLP_ENDPOINT
 // and no OTEL_SDK_DISABLED=true), Pyroscope (only with PYROSCOPE_ADDR), the /metrics
 // listener on :9090 and, only with PPROF_ADDR, a pprof listener. It never fails the
@@ -72,6 +71,7 @@ func Start(ctx context.Context, o Options) *Obs {
 		}
 	}
 	log := loggers[0]
+	CaptureLibraryLogs(log)
 	reg, gather := o.Registerer, o.Gatherer
 	if reg == nil {
 		reg = prometheus.DefaultRegisterer
@@ -92,6 +92,9 @@ func Start(ctx context.Context, o Options) *Obs {
 	if s.LogLevelInvalid != "" {
 		log.Warnf("LOG_LEVEL=%q is not a level (debug, info, warn, error), using info", s.LogLevelInvalid)
 	}
+	if s.LogsExporterUnsupported != "" {
+		log.Warnf("OTEL_LOGS_EXPORTER=%q is not supported (none or otlp), logs are pushed over OTLP as if unset", s.LogsExporterUnsupported)
+	}
 	if s.MetricsPortInvalid != "" {
 		log.Warnf("METRICS_PORT=%q is not a port, using %s", s.MetricsPortInvalid, DefaultMetricsPort)
 	}
@@ -107,6 +110,9 @@ func Start(ctx context.Context, o Options) *Obs {
 		} else {
 			x.telemetry = sd
 			log.Infof("telemetry enabled (OTLP/gRPC to %s)", s.OTLPEndpoint)
+			if s.LogPushOff {
+				log.Info("log push over OTLP off (OTEL_LOGS_EXPORTER=none): logs on stdout only")
+			}
 		}
 	} else {
 		if s.OTLPEndpointInvalid != "" {
@@ -191,12 +197,19 @@ func (x *Obs) Shutdown() {
 	})
 }
 
+// panicExitCode is what the Go runtime exits with on an uncaught panic.
+const panicExitCode = 2
+
+// exit is os.Exit; tests replace it.
+var exit = os.Exit
+
 // Recover is deferred first in main: an uncaught panic is logged as one JSON line
-// (error field) and then re-panics, so the process still dies with its stack trace.
+// (error and stack fields), and the process ends with the exit code of a panic. The
+// runtime's multi-line dump is not printed. Other goroutines defer LogPanic.
 func (x *Obs) Recover() {
 	if r := recover(); r != nil {
-		x.log.WithError(fmt.Errorf("%v", r)).Error("panic")
-		panic(r)
+		logPanic(x.log, r)
+		exit(panicExitCode)
 	}
 }
 

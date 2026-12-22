@@ -27,6 +27,7 @@ type mockInventoryServer struct {
 	commitErr      error
 	commitFailures int // the first N Commit calls fail with Unavailable
 	releaseErr     error
+	onCommit       func() // runs when a Commit arrives
 
 	mu       sync.Mutex
 	reserves []*inventorypb.ReserveRequest
@@ -53,6 +54,9 @@ func (m *mockInventoryServer) Reserve(_ context.Context, req *inventorypb.Reserv
 
 func (m *mockInventoryServer) Commit(_ context.Context, _ *inventorypb.CommitRequest) (*inventorypb.CommitResponse, error) {
 	m.rec.add("Commit")
+	if m.onCommit != nil {
+		m.onCommit()
+	}
 	m.mu.Lock()
 	m.commits++
 	n := m.commits

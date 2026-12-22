@@ -5,6 +5,7 @@ import (
 	"net"
 	"sync"
 	"testing"
+	"time"
 
 	pb "checkout-service/proto"
 	inventorypb "checkout-service/proto/inventory"
@@ -27,6 +28,13 @@ type mockCartServer struct {
 	emptyErr   error
 	emptyCalls int
 	hang       bool // GetCart blocks until the caller's context ends (a backend that never answers)
+	mu         sync.Mutex
+}
+
+func (m *mockCartServer) emptied() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.emptyCalls
 }
 
 func (m *mockCartServer) GetCart(ctx context.Context, req *pb.GetCartRequest) (*pb.Cart, error) {
@@ -41,7 +49,9 @@ func (m *mockCartServer) GetCart(ctx context.Context, req *pb.GetCartRequest) (*
 }
 
 func (m *mockCartServer) EmptyCart(_ context.Context, _ *pb.EmptyCartRequest) (*pb.Empty, error) {
+	m.mu.Lock()
 	m.emptyCalls++
+	m.mu.Unlock()
 	return &pb.Empty{}, m.emptyErr
 }
 
@@ -134,9 +144,64 @@ type mockPaymentServer struct {
 	onCharge      func() // optional hook run when a charge arrives (before it answers)
 	hang          bool   // Charge blocks until the caller's context ends (a backend that never answers)
 
+	// scripted answers per call (charge_test.go); a nil statusScript / voidScript is an older payment-service
+	chargeScript []chargeStep
+	statusScript []keyStep
+	voidScript   []keyStep
+
 	mu          sync.Mutex
 	chargeCalls int
+	statusCalls int
+	voidCalls   int
+	seenKeys    []string
 	refunds     []*pb.RefundRequest
+}
+
+// keys are the idempotency keys of every Charge, GetChargeStatus and VoidCharge call.
+func (m *mockPaymentServer) keys() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.seenKeys...)
+}
+
+// keyCall answers one GetChargeStatus or VoidCharge from its script.
+func (m *mockPaymentServer) keyCall(ctx context.Context, method, key string, script []keyStep, calls *int) (*pb.ChargeStatusResponse, error) {
+	m.mu.Lock()
+	n := *calls
+	*calls++
+	m.seenKeys = append(m.seenKeys, key)
+	m.mu.Unlock()
+	m.rec.add(method)
+	if script == nil {
+		return nil, status.Error(codes.Unimplemented, "The server does not implement this method")
+	}
+	step := at(script, n)
+	if step.hang {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	if step.err != nil {
+		return nil, step.err
+	}
+	resp := &pb.ChargeStatusResponse{State: step.state}
+	if step.state == pb.ChargeState_CHARGE_STATE_CHARGED || step.state == pb.ChargeState_CHARGE_STATE_REFUNDED {
+		resp.TransactionId = "TX-KEYED"
+	}
+	return resp, nil
+}
+
+func (m *mockPaymentServer) GetChargeStatus(ctx context.Context, req *pb.GetChargeStatusRequest) (*pb.ChargeStatusResponse, error) {
+	if m.chargeScript == nil {
+		return nil, status.Error(codes.Unimplemented, "The server does not implement this method")
+	}
+	return m.keyCall(ctx, "GetChargeStatus", req.GetIdempotencyKey(), m.statusScript, &m.statusCalls)
+}
+
+func (m *mockPaymentServer) VoidCharge(ctx context.Context, req *pb.VoidChargeRequest) (*pb.ChargeStatusResponse, error) {
+	if m.chargeScript == nil {
+		return nil, status.Error(codes.Unimplemented, "The server does not implement this method")
+	}
+	return m.keyCall(ctx, "VoidCharge", req.GetIdempotencyKey(), m.voidScript, &m.voidCalls)
 }
 
 func (m *mockPaymentServer) charges() int {
@@ -162,11 +227,28 @@ func (m *mockPaymentServer) Refund(_ context.Context, req *pb.RefundRequest) (*p
 	return &pb.RefundResponse{RefundId: "REFUND-1"}, nil
 }
 
-func (m *mockPaymentServer) Charge(ctx context.Context, _ *pb.ChargeRequest) (*pb.ChargeResponse, error) {
+func (m *mockPaymentServer) Charge(ctx context.Context, req *pb.ChargeRequest) (*pb.ChargeResponse, error) {
 	m.mu.Lock()
+	n := m.chargeCalls
 	m.chargeCalls++
+	m.seenKeys = append(m.seenKeys, req.GetIdempotencyKey())
 	m.mu.Unlock()
 	m.rec.add("Charge")
+	if m.chargeScript != nil {
+		step := at(m.chargeScript, n)
+		if step.before != nil {
+			step.before()
+		}
+		if step.hang {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		time.Sleep(step.delay)
+		if step.err != nil {
+			return nil, step.err
+		}
+		return &pb.ChargeResponse{TransactionId: "TX-KEYED", IdempotencyRecorded: !step.unlisted}, nil
+	}
 	if m.hang {
 		<-ctx.Done()
 		return nil, ctx.Err()

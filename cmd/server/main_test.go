@@ -4,20 +4,28 @@ import (
 	"testing"
 	"time"
 
+	"checkout-service/internal/checkout"
 	"checkout-service/internal/obs"
 )
 
-// CODE-04 (decision 2026-11-14): checkout may drain 15 s because a card charge must finish, and
-// then needs a Kubernetes terminationGracePeriodSeconds of at least 25 s. The worst case after
-// SIGTERM is the drain, plus the Kafka producer flush, plus the telemetry flush (both bounded by
-// obs.DefaultShutdownTimeout). This keeps the three numbers inside that 25 s.
-func TestShutdownBudgetFitsTheGracePeriod(t *testing.T) {
-	const grace = 25 * time.Second
-	worst := drainTimeout + 2*obs.DefaultShutdownTimeout
-	if worst > grace {
-		t.Fatalf("worst-case shutdown %v exceeds the %v grace period (drain %v + 2 x flush %v)", worst, grace, drainTimeout, obs.DefaultShutdownTimeout)
+// The drain must cover everything PlaceOrder still does after it has started a charge, and the whole shutdown must fit
+// the grace period that docs/operations.md and docs/kubernetes.md ask of the pod: preStop sleep, drain, Kafka producer
+// flush and telemetry flush (both bounded by obs.DefaultShutdownTimeout), and 2 s of margin. Change them together.
+func TestShutdownBudgets(t *testing.T) {
+	const (
+		documentedBudget = 58 * time.Second
+		documentedGrace  = 75 * time.Second
+		preStop          = 5 * time.Second
+		margin           = 2 * time.Second
+	)
+	budget := checkout.PostChargeBudget()
+	if budget != documentedBudget {
+		t.Errorf("PostChargeBudget = %s, the documentation says %s", budget, documentedBudget)
 	}
-	if drainTimeout > 15*time.Second {
-		t.Fatalf("drainTimeout %v exceeds the 15 s allowed for checkout", drainTimeout)
+	if drainTimeout < budget {
+		t.Errorf("drainTimeout %s is shorter than the work after a charge can take (%s)", drainTimeout, budget)
+	}
+	if worst := preStop + drainTimeout + 2*obs.DefaultShutdownTimeout + margin; worst > documentedGrace {
+		t.Errorf("worst-case shutdown %s exceeds the documented grace period %s", worst, documentedGrace)
 	}
 }
