@@ -3,7 +3,7 @@ syntax = "proto3";
 // Own package (like hipstershop.orders / hipstershop.users): no name clashes with demo.proto.
 package hipstershop.inventory;
 
-// Copied from CONTRACT-inventory.md section 1 (inventory-service/proto/inventory.proto); only go_package differs (own Go package in this repo).
+// Copied from inventory-service/proto/inventory.proto; only go_package differs (own Go package in this repo).
 option go_package = "checkout-service/proto/inventory";
 
 service InventoryService {
